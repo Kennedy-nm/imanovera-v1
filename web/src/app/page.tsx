@@ -315,9 +315,12 @@ export default function Home() {
   return (
     <main className="mx-auto max-w-2xl p-6">
       <h1 className="text-3xl font-bold">Imanovera</h1>
-      <button className="text-sm text-gray-600 underline" onClick={signOut}>
+            <button className="text-sm text-gray-600 underline" onClick={signOut}>
         Sign out
       </button>
+      <a className="ml-4 text-sm text-blue-700 underline" href="/series">
+        My series
+      </a>
       <p className="mt-1 text-gray-600">Tell me your video idea and I will plan it with you.</p>
 
       {episodes.length > 0 && (
