@@ -1,9 +1,11 @@
+// 7b images route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
+import {FLAT_CARTOON_STYLE} from '@/lib/style';
 
 const openai = new OpenAI();
 
@@ -12,11 +14,17 @@ const Input = z.object({
     .array(z.object({id: z.string().max(40), visualIdea: z.string().min(3).max(400)}))
     .min(1)
     .max(12),
+  backgroundOnly: z.boolean().optional(),
 });
 
 const STYLE =
   'Friendly flat-colour educational cartoon illustration, simple shapes, bright clear colours, ' +
   'clean uncluttered composition, wide 16:9 scene, suitable for all ages. ' +
+  'Do not include any text, letters, numbers or logos in the picture. Scene: ';
+
+const BACKGROUND_STYLE =
+  `${FLAT_CARTOON_STYLE} A wide 16:9 background scene with no people, no characters and no animals in it, ` +
+  'uncluttered, with open space in the middle for characters to be added later. Suitable for all ages. ' +
   'Do not include any text, letters, numbers or logos in the picture. Scene: ';
 
 type Done = {id: string; imagePath: string};
@@ -33,13 +41,15 @@ export async function POST(req: Request) {
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
+  const prefix = parsed.data.backgroundOnly ? BACKGROUND_STYLE : STYLE;
+
   try {
     const results: (Done | Failed)[] = await Promise.all(
       parsed.data.scenes.map(async (scene): Promise<Done | Failed> => {
         try {
           const result = await openai.images.generate({
             model: 'gpt-image-2.5-flare',
-            prompt: STYLE + scene.visualIdea,
+            prompt: prefix + scene.visualIdea,
             size: '1536x864',
             quality: 'low',
             output_format: 'jpeg',
@@ -55,7 +65,7 @@ export async function POST(req: Request) {
           if (uploadError) throw uploadError;
 
           const {error: rowError} = await supabase.from('assets').insert({
-            kind: 'generated_image',
+            kind: parsed.data.backgroundOnly ? 'background' : 'generated_image',
             storage_path: imagePath,
             mime_type: 'image/jpeg',
             width: 1536,

@@ -1,25 +1,64 @@
-// 6a renderQueue.ts
+// 7b-fix renderQueue.ts
 import type {SupabaseClient} from '@supabase/supabase-js';
-import {spawn} from 'node:child_process';
+import {spawn, type ChildProcess} from 'node:child_process';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {collectPaths, signPaths, signPlan} from '@/lib/media';
 
-type QueueState = {running: boolean; started: boolean};
-const g = globalThis as unknown as {__renderQueue?: QueueState};
-const state: QueueState = (g.__renderQueue ??= {running: false, started: false});
+type QueueState = {
+  running: boolean;
+  started: boolean;
+  children: Map<string, ChildProcess>;
+  cancelled: Set<string>;
+};
+const g = globalThis as unknown as {__renderQueue?: Partial<QueueState>};
+const state = (g.__renderQueue ??= {}) as QueueState;
+state.running ??= false;
+state.started ??= false;
+state.children ??= new Map();
+state.cancelled ??= new Set();
 
 type Job = {id: string; owner_id: string; plan: Record<string, unknown>};
 
 class UserFacingError extends Error {}
 
-function runRender(propsFile: string, outFile: string, onProgress: (pct: number) => void): Promise<void> {
+// Stops the render and everything it started (such as Chrome).
+function killTree(child: ChildProcess) {
+  if (!child.pid) return;
+  try {
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {stdio: 'ignore'});
+    } else {
+      process.kill(-child.pid, 'SIGKILL');
+    }
+  } catch {
+    child.kill();
+  }
+}
+
+// Returns true if a render for this job was running here and has been stopped.
+export function cancelRunningJob(jobId: string): boolean {
+  const child = state.children.get(jobId);
+  if (!child) return false;
+  state.cancelled.add(jobId);
+  killTree(child);
+  return true;
+}
+
+function runRender(
+  jobId: string,
+  propsFile: string,
+  outFile: string,
+  onProgress: (pct: number) => void,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(process.cwd(), 'scripts', 'render.mjs'), propsFile, outFile], {
       cwd: process.cwd(),
+      detached: process.platform !== 'win32',
     });
+    state.children.set(jobId, child);
     let log = '';
     let pending = '';
     child.stdout.on('data', (d) => {
@@ -38,11 +77,28 @@ function runRender(propsFile: string, outFile: string, onProgress: (pct: number)
       log += d;
       process.stderr.write(d);
     });
-    const timer = setTimeout(() => child.kill(), 20 * 60 * 1000);
-    child.on('close', (code) => {
+    const timer = setTimeout(() => killTree(child), 20 * 60 * 1000);
+    child.on('error', (err) => {
       clearTimeout(timer);
-      if (code === 0) resolve();
-      else reject(new Error(`Render failed (code ${code}): ${log.slice(-1500)}`));
+      state.children.delete(jobId);
+      reject(err);
+    });
+        let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      state.children.delete(jobId);
+      if (err) reject(err);
+      else resolve();
+    };
+    child.on('exit', () => {
+      // After a cancel, don't wait for leftover output pipes to close.
+      if (state.cancelled.has(jobId)) finish(new Error('Export cancelled'));
+    });
+    child.on('close', (code) => {
+      if (code === 0) finish();
+      else finish(new Error(`Render failed (code ${code}): ${log.slice(-1500)}`));
     });
   });
 }
@@ -67,7 +123,7 @@ async function runJob(admin: SupabaseClient, job: Job) {
     const saveProgress = async (pct: number) => {
       await admin.from('render_jobs').update({progress: pct}).eq('id', job.id);
     };
-    await runRender(propsFile, outFile, (pct) => {
+    await runRender(job.id, propsFile, outFile, (pct) => {
       const now = Date.now();
       if (pct > lastPct && now - lastAt > 2000) {
         lastPct = pct;
@@ -88,16 +144,22 @@ async function runJob(admin: SupabaseClient, job: Job) {
       .update({status: 'done', progress: 100, output_path: outputPath, finished_at: new Date().toISOString()})
       .eq('id', job.id);
   } catch (e) {
-    console.error(e);
+    const wasCancelled = state.cancelled.has(job.id);
+    if (!wasCancelled) console.error(e);
     await admin
       .from('render_jobs')
       .update({
         status: 'failed',
-        error: e instanceof UserFacingError ? e.message : 'Could not export the video. Please try again.',
+        error: wasCancelled
+          ? 'Export cancelled.'
+          : e instanceof UserFacingError
+            ? e.message
+            : 'Could not export the video. Please try again.',
         finished_at: new Date().toISOString(),
       })
       .eq('id', job.id);
   } finally {
+    state.cancelled.delete(job.id);
     if (tmp) await rm(tmp, {recursive: true, force: true});
   }
 }

@@ -127,6 +127,13 @@ function SeriesCard({series, onChanged}: {series: Series; onChanged: () => void}
         ))}
       </div>
 
+      {series.characters.length > 0 && (
+        <p className="mt-4">
+          <a className="font-semibold text-blue-700 underline" href={`/?series=${series.id}`}>
+            Make an episode with this series →
+          </a>
+        </p>
+      )}
       {full ? (
         <p className="mt-4 text-sm text-gray-600">This series has the maximum of {MAX_CHARACTERS} characters.</p>
       ) : (

@@ -1,21 +1,26 @@
-// 6b page.tsx
+// 7b page.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Player} from '@remotion/player';
 import {createClient} from '@/lib/supabase/client';
 import {VideoFromPlan} from '@/remotion/VideoFromPlan';
-import {planDurationInFrames, type Plan, type Scene} from '@/remotion/plan';
+import {planDurationInFrames, type CharacterLayer, type Layer, type Plan, type Scene} from '@/remotion/plan';
 
 type VoiceResult = {id: string; audioPath: string; audioUrl: string; audioSec: number};
 type ImageResult = {id: string; imagePath: string; imageUrl: string};
+type PoseResult = {key: string; poseId: string; path: string; url: string};
 type EpisodeRow = {id: string; title: string; updated_at: string};
+type SeriesOption = {id: string; name: string; narratorVoice: string; characters: {id: string; name: string}[]};
 type JobStatus = 'queued' | 'rendering' | 'done' | 'failed';
 type ExportState = {status: JobStatus; progress: number};
 type ExportPoll = ExportState & {error?: string | null; videoUrl?: string};
+type Mode = 'explain' | 'product' | 'teach';
 
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
+const isCharacterLayer = (l: Layer): l is CharacterLayer => l.type === 'character';
 
 async function callApi<T>(url: string, body?: unknown): Promise<T> {
   const res = await fetch(
@@ -33,11 +38,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'Something wen
 
 export default function Home() {
   const router = useRouter();
-  const [mode, setMode] = useState<'explain' | 'product'>('explain');
+  const [mode, setMode] = useState<Mode>('explain');
   const [idea, setIdea] = useState('');
   const [audience, setAudience] = useState('');
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const [seriesList, setSeriesList] = useState<SeriesOption[]>([]);
+  const [seriesId, setSeriesId] = useState('');
   const [stage, setStage] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [episodeId, setEpisodeId] = useState<string | null>(null);
@@ -52,7 +59,9 @@ export default function Home() {
   const [error, setError] = useState('');
 
   const exporting = starting || job?.status === 'queued' || job?.status === 'rendering';
-  const busy = loading || voicing || imaging || exporting;
+   // Exports run in the background, so they don't block the rest of the app.
+  const busy = loading || voicing || imaging;
+  const seriesWithCast = seriesList.filter((s) => s.characters.length > 0);
 
   const refreshList = useCallback(async () => {
     try {
@@ -63,8 +72,20 @@ export default function Home() {
     }
   }, []);
 
+  const refreshSeries = useCallback(async () => {
+    try {
+      const d = await callApi<{series: SeriesOption[]}>('/api/series');
+      setSeriesList(d.series);
+      const first = d.series.find((s) => s.characters.length > 0);
+      setSeriesId((cur) => cur || first?.id || '');
+    } catch {
+      // Only needed for the teaching mode.
+    }
+  }, []);
+
   useEffect(() => {
     void refreshList();
+    void refreshSeries();
     // If an export is still running (for example after a page reload), pick it up again.
     void (async () => {
       try {
@@ -76,8 +97,13 @@ export default function Home() {
       } catch {
         // Nothing to resume.
       }
+          const wanted = new URLSearchParams(window.location.search).get('series');
+    if (wanted) {
+      setMode('teach');
+      setSeriesId(wanted);
+    }
     })();
-  }, [refreshList]);
+  }, [refreshList, refreshSeries]);
 
   // Check on the export every two seconds until it finishes.
   useEffect(() => {
@@ -124,6 +150,29 @@ export default function Home() {
     setPlan((p) => (p ? {...p, scenes: p.scenes.map((x) => (x.id === id ? {...x, ...patch} : x))} : p));
   }
 
+  // Changing what a character is doing means a new pose has to be drawn.
+  function updatePose(sceneId: string, layerId: string, pose: string) {
+    setPlan((p) =>
+      p
+        ? {
+            ...p,
+            scenes: p.scenes.map((s) =>
+              s.id !== sceneId
+                ? s
+                : {
+                    ...s,
+                    layers: s.layers?.map((l) =>
+                      l.type === 'character' && l.id === layerId
+                        ? {...l, pose, poseId: undefined, path: undefined, url: undefined}
+                        : l,
+                    ),
+                  },
+            ),
+          }
+        : p,
+    );
+  }
+
   async function saveEpisode(p: Plan, id: string | null): Promise<string | null> {
     try {
       const d = await callApi<{id: string}>('/api/episodes', {id: id ?? undefined, title: p.title, plan: p});
@@ -136,12 +185,16 @@ export default function Home() {
     }
   }
 
-  async function create() {
+  function startOver() {
     setLoading(true);
     setError('');
     setPlan(null);
     setEpisodeId(null);
     setVideoUrl('');
+  }
+
+  async function create() {
+    startOver();
     try {
       const data = await callApi<{plan: Plan}>('/api/plan', {idea, audience: audience || undefined});
       setPlan(data.plan);
@@ -150,6 +203,25 @@ export default function Home() {
       setError(message(e));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function createTeacher() {
+    startOver();
+    setStage('Planning your episode with your characters…');
+    try {
+      const data = await callApi<{plan: Plan}>('/api/plan/teacher', {
+        seriesId,
+        idea,
+        audience: audience || undefined,
+      });
+      setPlan(data.plan);
+      await saveEpisode(data.plan, null);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setLoading(false);
+      setStage('');
     }
   }
 
@@ -169,11 +241,7 @@ export default function Home() {
   }
 
   async function createProduct() {
-    setLoading(true);
-    setError('');
-    setPlan(null);
-    setEpisodeId(null);
-    setVideoUrl('');
+    startOver();
     try {
       const paths: string[] = [];
       for (let i = 0; i < files.length; i++) {
@@ -213,7 +281,7 @@ export default function Home() {
     if (!plan) return;
     const todo = plan.scenes.filter((s) => !s.audioPath);
     if (todo.length === 0) {
-      setError('Every scene already has narration. Edit a scene\'s text if you want to record it again.');
+      setError("Every scene already has narration. Edit a scene's text if you want to record it again.");
       return;
     }
     setVoicing(true);
@@ -221,6 +289,7 @@ export default function Home() {
     try {
       const data = await callApi<{scenes: VoiceResult[]}>('/api/voice', {
         scenes: todo.map((s) => ({id: s.id, narration: s.narration})),
+        voice: plan.narratorVoice,
       });
       const byId = new Map(data.scenes.map((s) => [s.id, s] as const));
       const next: Plan = {
@@ -246,31 +315,87 @@ export default function Home() {
     }
   }
 
+  // Draws a picture for every scene that has none (and is not using one of your own photos).
+  async function runImages(p: Plan): Promise<{plan: Plan; failed: string[]}> {
+    const todo = p.scenes.filter((s) => !s.imagePath && !s.layers?.some((l) => l.type === 'image'));
+    if (todo.length === 0) return {plan: p, failed: []};
+    const data = await callApi<{scenes: ImageResult[]; failed: {id: string; reason: string}[]}>('/api/images', {
+      scenes: todo.map((s) => ({id: s.id, visualIdea: s.visualIdea})),
+      backgroundOnly: p.starter === 'teacher',
+    });
+    const byId = new Map(data.scenes.map((s) => [s.id, s] as const));
+    const next: Plan = {
+      ...p,
+      scenes: p.scenes.map((s) => {
+        const a = byId.get(s.id);
+        return a ? {...s, imagePath: a.imagePath, imageUrl: a.imageUrl} : s;
+      }),
+    };
+    return {plan: next, failed: data.failed.map((f) => f.id)};
+  }
+
+  // Draws every character pose that has not been drawn yet.
+  async function runPoses(p: Plan): Promise<{plan: Plan; failedLayers: string[]}> {
+    const pending = p.scenes.flatMap((s) => (s.layers ?? []).filter(isCharacterLayer).filter((l) => !l.path));
+    if (pending.length === 0) return {plan: p, failedLayers: []};
+
+    // The same pose of the same character is only drawn once.
+    const groups = new Map<string, {key: string; characterId: string; description: string}>();
+    const layerKey = new Map<string, string>();
+    for (const l of pending) {
+      const gk = `${l.characterId}|${l.pose.trim().toLowerCase()}`;
+      let g = groups.get(gk);
+      if (!g) {
+        g = {key: `k${groups.size + 1}`, characterId: l.characterId, description: l.pose.trim()};
+        groups.set(gk, g);
+      }
+      layerKey.set(l.id, g.key);
+    }
+
+    const list = [...groups.values()];
+    const results = new Map<string, PoseResult>();
+    let lastError = '';
+    for (let i = 0; i < list.length; i += 4) {
+      const chunk = list.slice(i, i + 4);
+      try {
+        const d = await callApi<{poses: PoseResult[]}>('/api/poses', {requests: chunk});
+        for (const r of d.poses) results.set(r.key, r);
+      } catch (e) {
+        lastError = message(e);
+      }
+    }
+    if (results.size === 0 && lastError) throw new Error(lastError);
+
+    const next: Plan = {
+      ...p,
+      scenes: p.scenes.map((s) => ({
+        ...s,
+        layers: s.layers?.map((l) => {
+          if (l.type !== 'character' || l.path) return l;
+          const key = layerKey.get(l.id);
+          const r = key ? results.get(key) : undefined;
+          return r ? {...l, poseId: r.poseId, path: r.path, url: r.url} : l;
+        }),
+      })),
+    };
+    const failedLayers = pending.filter((l) => !results.has(layerKey.get(l.id) ?? '')).map((l) => l.id);
+    return {plan: next, failedLayers};
+  }
+
   async function addImages() {
     if (!plan) return;
-    const todo = plan.scenes.filter((s) => !s.imagePath && !(s.layers && s.layers.length > 0));
-    if (todo.length === 0) {
+    if (!plan.scenes.some((s) => !s.imagePath && !s.layers?.some((l) => l.type === 'image'))) {
       setError('Every scene already has a picture.');
       return;
     }
     setImaging(true);
     setError('');
     try {
-      const data = await callApi<{scenes: ImageResult[]; failed: {id: string; reason: string}[]}>('/api/images', {
-        scenes: todo.map((s) => ({id: s.id, visualIdea: s.visualIdea})),
-      });
-      const byId = new Map(data.scenes.map((s) => [s.id, s] as const));
-      const next: Plan = {
-        ...plan,
-        scenes: plan.scenes.map((s) => {
-          const a = byId.get(s.id);
-          return a ? {...s, imagePath: a.imagePath, imageUrl: a.imageUrl} : s;
-        }),
-      };
-      setPlan(next);
-      await saveEpisode(next, episodeId);
-      if (data.failed.length > 0) {
-        const names = data.failed.map((f) => `Scene ${plan.scenes.findIndex((s) => s.id === f.id) + 1}`).join(', ');
+      const r = await runImages(plan);
+      setPlan(r.plan);
+      await saveEpisode(r.plan, episodeId);
+      if (r.failed.length > 0) {
+        const names = r.failed.map((id) => `Scene ${plan.scenes.findIndex((s) => s.id === id) + 1}`).join(', ');
         setError(
           `${names}: the picture was declined by the safety filter. Change that scene's picture idea below and press "Add pictures" again.`,
         );
@@ -282,8 +407,47 @@ export default function Home() {
     }
   }
 
+  // Teaching mode: draws the backgrounds and any new character poses in one go.
+  async function makeVisuals() {
+    if (!plan) return;
+    setImaging(true);
+    setError('');
+    let current = plan;
+    const problems: string[] = [];
+    try {
+      const a = await runImages(current);
+      current = a.plan;
+      if (a.failed.length > 0) {
+        const names = a.failed.map((id) => `Scene ${plan.scenes.findIndex((s) => s.id === id) + 1}`).join(', ');
+        problems.push(`${names}: the background was declined. Change its background idea and try again.`);
+      }
+      const b = await runPoses(current);
+      current = b.plan;
+      if (b.failedLayers.length > 0) {
+        const names = b.failedLayers
+          .map((lid) => {
+            const idx = plan.scenes.findIndex((s) => s.layers?.some((l) => l.id === lid));
+            return `Scene ${idx + 1}`;
+          })
+          .join(', ');
+        problems.push(`${names}: a character pose could not be drawn. Change the pose description and try again.`);
+      }
+    } catch (e) {
+      problems.push(message(e));
+    } finally {
+      setPlan(current);
+      await saveEpisode(current, episodeId);
+      if (problems.length > 0) setError(problems.join(' '));
+      setImaging(false);
+    }
+  }
+
   async function exportVideo() {
     if (!plan) return;
+    if (plan.scenes.some((s) => s.layers?.some((l) => l.type === 'character' && !l.path))) {
+      setError('Some characters have not been drawn yet. Press "Draw backgrounds and characters" first.');
+      return;
+    }
     setStarting(true);
     setError('');
     setVideoUrl('');
@@ -310,12 +474,37 @@ export default function Home() {
     }
   }
 
+      async function cancelExport() {
+    if (!jobId) return;
+    setError('');
+    try {
+      const res = await fetch(`/api/export/${jobId}`, {method: 'DELETE'});
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not cancel the export.');
+      const s = await callApi<ExportPoll>(`/api/export/${jobId}`);
+      setJob({status: s.status, progress: s.progress});
+      if (s.status === 'failed') setError(s.error || 'Export cancelled.');
+    } catch (e) {
+      setError(message(e));
+    }
+  }
   const isProductVideo = plan?.starter === 'business';
+  const isTeacherVideo = plan?.starter === 'teacher';
+
+  const modeButton = (m: Mode, label: string) => (
+    <button
+      className={`rounded px-4 py-2 font-semibold ${mode === m ? 'bg-blue-600 text-white' : 'border'}`}
+      disabled={busy}
+      onClick={() => setMode(m)}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <main className="mx-auto max-w-2xl p-6">
       <h1 className="text-3xl font-bold">Imanovera</h1>
-            <button className="text-sm text-gray-600 underline" onClick={signOut}>
+      <button className="text-sm text-gray-600 underline" onClick={signOut}>
         Sign out
       </button>
       <a className="ml-4 text-sm text-blue-700 underline" href="/series">
@@ -342,24 +531,13 @@ export default function Home() {
         </section>
       )}
 
-      <div className="mt-6 flex gap-2">
-        <button
-          className={`rounded px-4 py-2 font-semibold ${mode === 'explain' ? 'bg-blue-600 text-white' : 'border'}`}
-          disabled={busy}
-          onClick={() => setMode('explain')}
-        >
-          Explain an idea
-        </button>
-        <button
-          className={`rounded px-4 py-2 font-semibold ${mode === 'product' ? 'bg-blue-600 text-white' : 'border'}`}
-          disabled={busy}
-          onClick={() => setMode('product')}
-        >
-          Promote my product
-        </button>
+      <div className="mt-6 flex flex-wrap gap-2">
+        {modeButton('explain', 'Explain an idea')}
+        {modeButton('teach', 'Teach with my characters')}
+        {modeButton('product', 'Promote my product')}
       </div>
 
-      {mode === 'explain' ? (
+      {mode === 'explain' && (
         <>
           <textarea
             className="mt-4 w-full rounded border p-3"
@@ -382,7 +560,59 @@ export default function Home() {
             {loading ? 'Planning your video…' : 'Create my plan'}
           </button>
         </>
-      ) : (
+      )}
+
+      {mode === 'teach' && (
+        <>
+          {seriesWithCast.length === 0 ? (
+            <p className="mt-4 text-gray-700">
+              To teach with characters, you first need a series with at least one character.{' '}
+              <a className="text-blue-700 underline" href="/series">
+                Create a series
+              </a>
+            </p>
+          ) : (
+            <>
+              <label className="mt-4 block text-sm text-gray-700">
+                Series
+                <select
+                  className="ml-2 rounded border p-1"
+                  value={seriesId}
+                  onChange={(e) => setSeriesId(e.target.value)}
+                >
+                  {seriesWithCast.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.characters.map((c) => c.name).join(', ')})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <textarea
+                className="mt-3 w-full rounded border p-3"
+                rows={4}
+                placeholder="What is this episode about? Example: How banks keep your savings safe"
+                value={idea}
+                onChange={(e) => setIdea(e.target.value)}
+              />
+              <input
+                className="mt-3 w-full rounded border p-3"
+                placeholder="Who is it for? Example: adults new to saving"
+                value={audience}
+                onChange={(e) => setAudience(e.target.value)}
+              />
+              <button
+                className="mt-4 rounded bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-50"
+                disabled={busy || idea.trim().length < 10 || !seriesId}
+                onClick={createTeacher}
+              >
+                {loading ? stage || 'Planning your episode…' : 'Create my episode plan'}
+              </button>
+            </>
+          )}
+        </>
+      )}
+
+      {mode === 'product' && (
         <>
           <textarea
             className="mt-4 w-full rounded border p-3"
@@ -429,6 +659,9 @@ export default function Home() {
             {job?.status === 'rendering' ? `Exporting… ${job.progress}%` : 'Getting ready to export…'} You can close
             this page and come back; the export keeps going.
           </p>
+                    <button className="mt-1 text-sm text-red-600 underline" onClick={cancelExport}>
+            Cancel export
+          </button>
         </div>
       )}
 
@@ -453,7 +686,16 @@ export default function Home() {
           >
             {voicing ? 'Recording narration…' : 'Add narration'}
           </button>
-          {!isProductVideo && (
+          {isTeacherVideo && (
+            <button
+              className="ml-3 mt-3 rounded bg-purple-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
+              disabled={busy}
+              onClick={makeVisuals}
+            >
+              {imaging ? 'Drawing… (a minute or two)' : 'Draw backgrounds and characters'}
+            </button>
+          )}
+          {!isProductVideo && !isTeacherVideo && (
             <button
               className="ml-3 mt-3 rounded bg-purple-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
               disabled={busy}
@@ -464,7 +706,7 @@ export default function Home() {
           )}
           <button
             className="ml-3 mt-3 rounded bg-orange-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
-            disabled={busy}
+            disabled={busy || exporting}
             onClick={exportVideo}
           >
             {exporting ? 'Exporting…' : 'Export MP4'}
@@ -479,12 +721,14 @@ export default function Home() {
           <ol className="mt-6 space-y-3">
             {plan.scenes.map((s, i) => {
               const photo = s.layers?.find((l) => l.type === 'image' && l.url);
+              const photoUrl = photo && photo.type === 'image' ? photo.url : undefined;
+              const characters = (s.layers ?? []).filter(isCharacterLayer);
               return (
                 <li key={s.id} className="rounded border p-4">
                   <div className="flex gap-3">
-                    {photo?.url && (
+                    {photoUrl && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={photo.url} alt="" className="h-20 w-28 flex-none rounded object-cover" />
+                      <img src={photoUrl} alt="" className="h-20 w-28 flex-none rounded object-cover" />
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold">
@@ -502,19 +746,36 @@ export default function Home() {
                         rows={3}
                         maxLength={500}
                         value={s.narration}
-                        onChange={(e) => updateScene(s.id, {narration: e.target.value, audioPath: undefined, audioUrl: undefined})}
+                        onChange={(e) =>
+                          updateScene(s.id, {narration: e.target.value, audioPath: undefined, audioUrl: undefined})
+                        }
                         onBlur={() => void saveEpisode(plan, episodeId)}
                       />
-                      {!photo && (
-                        <input
-                          className="mt-1 w-full rounded border p-1 text-sm text-gray-700"
-                          value={s.visualIdea}
-                          onChange={(e) =>
-                            updateScene(s.id, {visualIdea: e.target.value, imagePath: undefined, imageUrl: undefined})
-                          }
-                          onBlur={() => void saveEpisode(plan, episodeId)}
-                        />
+                      {!photoUrl && (
+                        <label className="mt-1 block text-xs text-gray-500">
+                          {isTeacherVideo ? 'Background' : 'Picture idea'}
+                          <input
+                            className="w-full rounded border p-1 text-sm text-gray-700"
+                            value={s.visualIdea}
+                            onChange={(e) =>
+                              updateScene(s.id, {visualIdea: e.target.value, imagePath: undefined, imageUrl: undefined})
+                            }
+                            onBlur={() => void saveEpisode(plan, episodeId)}
+                          />
+                        </label>
                       )}
+                      {characters.map((c) => (
+                        <label key={c.id} className="mt-1 block text-xs text-gray-500">
+                          {c.characterName} · {c.path ? 'ready' : 'to be drawn'}
+                          <input
+                            className="w-full rounded border p-1 text-sm text-gray-700"
+                            value={c.pose}
+                            maxLength={200}
+                            onChange={(e) => updatePose(s.id, c.id, e.target.value)}
+                            onBlur={() => void saveEpisode(plan, episodeId)}
+                          />
+                        </label>
+                      ))}
                     </div>
                   </div>
                 </li>

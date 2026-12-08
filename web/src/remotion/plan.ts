@@ -1,4 +1,4 @@
-// 6a plan.ts
+// 7b plan.ts
 export type ImageLayer = {
   id: string;
   type: 'image';
@@ -8,7 +8,26 @@ export type ImageLayer = {
   // Temporary signed link, never saved:
   url?: string;
 };
-export type Layer = ImageLayer;
+
+export type CharacterLayer = {
+  id: string;
+  type: 'character';
+  characterId: string;
+  characterName: string;
+  // What the character is doing. Editing this means a new pose gets drawn.
+  pose: string;
+  // The saved pose (null = the character's original standing look).
+  poseId?: string | null;
+  // Saved in the database. Missing until the pose has been drawn.
+  path?: string;
+  // Horizontal position (0 = left edge, 1 = right edge) and size (share of the frame height).
+  x: number;
+  scale: number;
+  // Temporary signed link, never saved:
+  url?: string;
+};
+
+export type Layer = ImageLayer | CharacterLayer;
 
 export type Scene = {
   id: string;
@@ -21,7 +40,6 @@ export type Scene = {
   // Saved in the database:
   audioPath?: string;
   imagePath?: string;
-  // Your own photos (product videos). Optional.
   layers?: Layer[];
   // Temporary signed links, never saved:
   audioUrl?: string;
@@ -33,7 +51,9 @@ export type Plan = {
   fps: number;
   width: number;
   height: number;
-  starter?: 'explainer' | 'business';
+  starter?: 'explainer' | 'business' | 'teacher';
+  seriesId?: string;
+  narratorVoice?: string;
   scenes: Scene[];
 };
 

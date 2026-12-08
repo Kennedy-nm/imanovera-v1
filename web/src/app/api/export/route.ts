@@ -1,4 +1,4 @@
-// 6a export route.ts
+// 7b export route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
@@ -6,14 +6,29 @@ import {processQueue} from '@/lib/renderQueue';
 import {collectPaths} from '@/lib/media';
 
 const mediaPath = z.string().regex(/^[0-9a-f-]{36}\/(audio|images|photos)\/[0-9a-f-]{36}\.(mp3|jpg)$/);
+const characterPath = z.string().regex(/^[0-9a-f-]{36}\/(characters|poses)\/[0-9a-f-]{36}\.png$/);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
-const layer = z.object({
+const imageLayer = z.object({
   id: z.string().max(40),
   type: z.literal('image'),
   fit: z.enum(['contain', 'cover']),
   path: mediaPath,
 });
+
+const characterLayer = z.object({
+  id: z.string().max(40),
+  type: z.literal('character'),
+  characterId: z.string().uuid(),
+  characterName: z.string().max(60).optional(),
+  pose: z.string().max(200).optional(),
+  poseId: z.string().uuid().nullable().optional(),
+  path: characterPath,
+  x: z.number().min(0).max(1),
+  scale: z.number().min(0.2).max(1.2),
+});
+
+const layer = z.discriminatedUnion('type', [imageLayer, characterLayer]);
 
 const Input = z.object({
   plan: z.object({
@@ -21,7 +36,8 @@ const Input = z.object({
     fps: z.literal(30),
     width: z.literal(1280),
     height: z.literal(720),
-    starter: z.enum(['explainer', 'business']).optional(),
+    starter: z.enum(['explainer', 'business', 'teacher']).optional(),
+    seriesId: z.string().uuid().optional(),
     scenes: z
       .array(
         z.object({
@@ -34,7 +50,7 @@ const Input = z.object({
           textColor: hex,
           audioPath: mediaPath.optional(),
           imagePath: mediaPath.optional(),
-          layers: z.array(layer).max(4).optional(),
+          layers: z.array(layer).max(6).optional(),
         }),
       )
       .min(1)
@@ -45,7 +61,10 @@ const Input = z.object({
 export async function POST(req: Request) {
   const parsed = Input.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({error: 'The video plan is not valid.'}, {status: 400});
+    return NextResponse.json(
+      {error: 'The video is not ready to export. Make sure every character and picture has been drawn.'},
+      {status: 400},
+    );
   }
 
   const supabase = await createClient();
@@ -87,7 +106,7 @@ export async function GET() {
   const supabase = await createClient();
   const {data: auth} = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
-
+  void processQueue();
   const {data} = await supabase
     .from('render_jobs')
     .select('id,status,progress')

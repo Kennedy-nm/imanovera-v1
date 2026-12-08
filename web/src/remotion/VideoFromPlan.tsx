@@ -1,10 +1,14 @@
-// 6a VideoFromPlan.tsx
+// 7b VideoFromPlan.tsx
 import {AbsoluteFill, Html5Audio, Img, Sequence, interpolate, useCurrentFrame} from 'remotion';
-import type {Plan, Scene} from './plan';
+import type {CharacterLayer, ImageLayer, Plan, Scene} from './plan';
+
+const FRAME_WIDTH = 1280;
+const FRAME_HEIGHT = 720;
 
 const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, durationInFrames}) => {
   const frame = useCurrentFrame();
-  const photo = scene.layers?.find((l) => l.type === 'image' && l.url);
+  const photo = scene.layers?.find((l): l is ImageLayer => l.type === 'image' && !!l.url);
+  const characters = (scene.layers ?? []).filter((l): l is CharacterLayer => l.type === 'character' && !!l.url);
   const fullPicture = !photo && scene.imageUrl ? scene.imageUrl : null;
 
   const zoom = interpolate(frame, [0, Math.max(1, durationInFrames)], [1, photo ? 1.05 : 1.08]);
@@ -23,10 +27,10 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, d
           <AbsoluteFill style={{overflow: 'hidden'}}>
             <Img
               src={fullPicture}
-              style={{width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})`}}
+              style={{width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${characters.length > 0 ? 1 + (zoom - 1) / 2 : zoom})`}}
             />
           </AbsoluteFill>
-          <AbsoluteFill style={{backgroundColor: 'rgba(0,0,0,0.2)'}} />
+          <AbsoluteFill style={{backgroundColor: 'rgba(0,0,0,0.12)'}} />
         </>
       )}
 
@@ -49,6 +53,31 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, d
           />
         </div>
       )}
+
+      {characters.map((c, i) => {
+        const enter = interpolate(frame, [4 + i * 8, 18 + i * 8], [0, 1], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        });
+        const bob = Math.sin((frame + i * 11) / 9) * 5;
+        const size = FRAME_HEIGHT * c.scale;
+        return (
+          <Img
+            key={c.id}
+            src={c.url!}
+            style={{
+              position: 'absolute',
+              width: size,
+              height: size,
+              objectFit: 'contain',
+              left: c.x * FRAME_WIDTH - size / 2,
+              bottom: 100,
+              opacity: enter,
+              transform: `translateY(${(1 - enter) * 60 + bob}px)`,
+            }}
+          />
+        );
+      })}
 
       <div
         style={{

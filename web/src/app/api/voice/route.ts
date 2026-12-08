@@ -1,13 +1,16 @@
+// 7b voice route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
+import {NARRATOR_VOICES} from '@/lib/style';
 
 const openai = new OpenAI();
 
 const Input = z.object({
+  voice: z.enum(NARRATOR_VOICES).optional(),
   scenes: z
     .array(z.object({id: z.string().max(40), narration: z.string().min(1).max(600)}))
     .min(1)
@@ -25,6 +28,8 @@ export async function POST(req: Request) {
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
+  const voice = parsed.data.voice ?? 'alloy';
+
   try {
     const {parseBuffer} = await import('music-metadata');
 
@@ -32,7 +37,7 @@ export async function POST(req: Request) {
       parsed.data.scenes.map(async (scene) => {
         const speech = await openai.audio.speech.create({
           model: 'gpt-4o-mini-tts',
-          voice: 'alloy',
+          voice,
           input: scene.narration,
           instructions: 'Speak warmly and clearly, like a friendly teacher.',
           response_format: 'mp3',
@@ -52,7 +57,7 @@ export async function POST(req: Request) {
           storage_path: audioPath,
           mime_type: 'audio/mpeg',
           duration_sec: audioSec,
-          meta: {sceneId: scene.id},
+          meta: {sceneId: scene.id, voice},
         });
         if (rowError) throw rowError;
 
