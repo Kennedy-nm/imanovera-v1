@@ -1,11 +1,11 @@
-// 6a media.ts
+// 8a media.ts
 import type {SupabaseClient} from '@supabase/supabase-js';
 
 const BUCKET = 'assets';
 
 type Obj = Record<string, unknown>;
 
-// Every saved file a plan uses: narration, AI pictures and your own photos.
+// Every saved file a plan uses: narration, dialogue, pictures, photos and characters.
 export function collectPaths(plan: Obj): string[] {
   const scenes = plan.scenes;
   if (!Array.isArray(scenes)) return [];
@@ -16,6 +16,11 @@ export function collectPaths(plan: Obj): string[] {
     if (Array.isArray(s.layers)) {
       for (const l of s.layers as Obj[]) {
         if (typeof l.path === 'string') paths.add(l.path);
+      }
+    }
+    if (Array.isArray(s.dialogue)) {
+      for (const d of s.dialogue as Obj[]) {
+        if (typeof d.audioPath === 'string') paths.add(d.audioPath);
       }
     }
   }
@@ -48,6 +53,13 @@ export function stripUrls(plan: Obj): Obj {
           return layer;
         });
       }
+      if (Array.isArray(copy.dialogue)) {
+        copy.dialogue = (copy.dialogue as Obj[]).map((d) => {
+          const line: Obj = {...d};
+          delete line.audioUrl;
+          return line;
+        });
+      }
       return copy;
     }),
   };
@@ -69,6 +81,12 @@ export async function signPlan(supabase: SupabaseClient, plan: Obj, expiresIn = 
         withUrls.layers = (s.layers as Obj[]).map((l) => ({
           ...l,
           url: typeof l.path === 'string' ? urls.get(l.path) : undefined,
+        }));
+      }
+      if (Array.isArray(s.dialogue)) {
+        withUrls.dialogue = (s.dialogue as Obj[]).map((d) => ({
+          ...d,
+          audioUrl: typeof d.audioPath === 'string' ? urls.get(d.audioPath) : undefined,
         }));
       }
       return withUrls;

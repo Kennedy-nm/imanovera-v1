@@ -1,4 +1,4 @@
-// 7b plan.ts
+// 8a plan.ts
 export type ImageLayer = {
   id: string;
   type: 'image';
@@ -29,6 +29,20 @@ export type CharacterLayer = {
 
 export type Layer = ImageLayer | CharacterLayer;
 
+// One spoken line in a story scene.
+export type DialogueLine = {
+  id: string;
+  characterId: string | null; // null = the narrator
+  speakerName: string;
+  text: string;
+  voice: string;
+  // Saved in the database:
+  audioPath?: string;
+  audioSec?: number;
+  // Temporary signed link, never saved:
+  audioUrl?: string;
+};
+
 export type Scene = {
   id: string;
   title: string;
@@ -41,6 +55,7 @@ export type Scene = {
   audioPath?: string;
   imagePath?: string;
   layers?: Layer[];
+  dialogue?: DialogueLine[];
   // Temporary signed links, never saved:
   audioUrl?: string;
   imageUrl?: string;
@@ -51,11 +66,39 @@ export type Plan = {
   fps: number;
   width: number;
   height: number;
-  starter?: 'explainer' | 'business' | 'teacher';
+  starter?: 'explainer' | 'business' | 'teacher' | 'story';
   seriesId?: string;
   narratorVoice?: string;
+  music?: {trackId: string; volume: number};
+  // Missing means captions are shown.
+  captions?: boolean;
   scenes: Scene[];
 };
 
 export const planDurationInFrames = (plan: Plan): number =>
   plan.scenes.reduce((total, s) => total + Math.round(s.durationSec * plan.fps), 0);
+
+// Timing of spoken lines inside a scene.
+export const DIALOGUE_LEAD_SEC = 0.4;
+export const DIALOGUE_GAP_SEC = 0.35;
+export const DIALOGUE_TAIL_SEC = 0.8;
+
+export function dialogueDurationSec(lines: DialogueLine[]): number {
+  const spoken = lines.filter((l) => typeof l.audioSec === 'number');
+  const sum = spoken.reduce((t, l) => t + (l.audioSec as number), 0);
+  const total = DIALOGUE_LEAD_SEC + sum + DIALOGUE_GAP_SEC * Math.max(0, spoken.length - 1) + DIALOGUE_TAIL_SEC;
+  return Math.round(total * 10) / 10;
+}
+
+export type TimedLine = {line: DialogueLine; startFrame: number; endFrame: number};
+
+export function dialogueTimeline(lines: DialogueLine[] | undefined, fps: number): TimedLine[] {
+  const out: TimedLine[] = [];
+  let t = DIALOGUE_LEAD_SEC;
+  for (const line of lines ?? []) {
+    if (typeof line.audioSec !== 'number') continue;
+    out.push({line, startFrame: Math.round(t * fps), endFrame: Math.round((t + line.audioSec) * fps)});
+    t += line.audioSec + DIALOGUE_GAP_SEC;
+  }
+  return out;
+}

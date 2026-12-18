@@ -1,25 +1,81 @@
-// 7b VideoFromPlan.tsx
-import {AbsoluteFill, Html5Audio, Img, Sequence, interpolate, useCurrentFrame} from 'remotion';
-import type {CharacterLayer, ImageLayer, Plan, Scene} from './plan';
+// 8a-3 VideoFromPlan.tsx
+import {
+  AbsoluteFill,
+  Easing,
+  Html5Audio,
+  Img,
+  Sequence,
+  interpolate,
+  spring,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
+import {MUSIC_TRACKS} from '../lib/music';
+import {dialogueTimeline, planDurationInFrames, type CharacterLayer, type ImageLayer, type Plan, type Scene} from './plan';
 
 const FRAME_WIDTH = 1280;
 const FRAME_HEIGHT = 720;
+const TRANSITION_FRAMES = 24;
 
-const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, durationInFrames}) => {
+const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: boolean; captions: boolean}> = ({
+  scene,
+  durationInFrames,
+  isFirst,
+  captions,
+}) => {
   const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+
   const photo = scene.layers?.find((l): l is ImageLayer => l.type === 'image' && !!l.url);
   const characters = (scene.layers ?? []).filter((l): l is CharacterLayer => l.type === 'character' && !!l.url);
   const fullPicture = !photo && scene.imageUrl ? scene.imageUrl : null;
 
+  const timeline = dialogueTimeline(scene.dialogue, fps);
+  const hasDialogue = timeline.length > 0;
+  const active = timeline.find((t) => frame >= t.startFrame && frame < t.endFrame);
+  const speakingId = active?.line.characterId ?? null;
+
+  // Every scene after the first slides in over the one before it.
+  // Titles and characters start as the scene arrives, not after the slide has finished.
+  const base = isFirst ? 0 : 4;
+  const slide = isFirst
+    ? 0
+    : interpolate(frame, [0, TRANSITION_FRAMES], [FRAME_WIDTH, 0], {
+        easing: Easing.out(Easing.cubic),
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+      });
+
+  // While the next scene slides in, this scene drifts left and dims a little.
+  const outgoing = Math.max(0, frame - durationInFrames);
+  const drift = interpolate(outgoing, [0, TRANSITION_FRAMES], [0, -FRAME_WIDTH * 0.25], {
+    easing: Easing.out(Easing.cubic),
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const dim = interpolate(outgoing, [0, TRANSITION_FRAMES], [0, 0.45], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
   const zoom = interpolate(frame, [0, Math.max(1, durationInFrames)], [1, photo ? 1.05 : 1.08]);
-  const fade = interpolate(frame, [0, 15], [0, 1], {extrapolateRight: 'clamp'});
-  const rise = interpolate(frame, [0, 15], [24, 0], {extrapolateRight: 'clamp'});
+  const fade = interpolate(frame, [base, base + 15], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  const rise = interpolate(frame, [base, base + 15], [24, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+
+  const captionText = active
+    ? (active.line.characterId ? `${active.line.speakerName}: ` : '') + active.line.text
+    : hasDialogue
+      ? ''
+      : scene.narration;
 
   return (
     <AbsoluteFill
       style={{
         backgroundColor: scene.background,
         fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+        transform: `translateX(${slide + drift}px)`,
+        boxShadow: slide > 0 ? '-24px 0 48px rgba(0,0,0,0.35)' : undefined,
       }}
     >
       {fullPicture && (
@@ -27,7 +83,12 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, d
           <AbsoluteFill style={{overflow: 'hidden'}}>
             <Img
               src={fullPicture}
-              style={{width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${characters.length > 0 ? 1 + (zoom - 1) / 2 : zoom})`}}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                transform: `scale(${characters.length > 0 ? 1 + (zoom - 1) / 2 : zoom})`,
+              }}
             />
           </AbsoluteFill>
           <AbsoluteFill style={{backgroundColor: 'rgba(0,0,0,0.12)'}} />
@@ -55,12 +116,20 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, d
       )}
 
       {characters.map((c, i) => {
-        const enter = interpolate(frame, [4 + i * 8, 18 + i * 8], [0, 1], {
-          extrapolateLeft: 'clamp',
-          extrapolateRight: 'clamp',
+        // Springy entrance from the nearest side (or up from below when centred).
+        const enter = spring({
+          frame: frame - (base + 2 + i * 8),
+          fps,
+          config: {damping: 11, stiffness: 120, mass: 0.7},
         });
-        const bob = Math.sin((frame + i * 11) / 9) * 5;
+        const fromX = c.x < 0.4 ? -440 : c.x > 0.6 ? 440 : 0;
+        const fromY = fromX === 0 ? 280 : 0;
+        const speaking = hasDialogue && speakingId !== null && speakingId === c.characterId;
+        const quiet = hasDialogue && speakingId !== null && !speaking;
+        const talk = speaking ? Math.abs(Math.sin(frame / 2.4)) : 0;
+        const idle = Math.sin((frame + i * 11) / 9) * (speaking ? 2 : 5);
         const size = FRAME_HEIGHT * c.scale;
+        const scale = (1 + talk * 0.035) * (quiet ? 0.97 : 1);
         return (
           <Img
             key={c.id}
@@ -72,8 +141,9 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, d
               objectFit: 'contain',
               left: c.x * FRAME_WIDTH - size / 2,
               bottom: 100,
-              opacity: enter,
-              transform: `translateY(${(1 - enter) * 60 + bob}px)`,
+              opacity: Math.min(1, enter * 2),
+              transformOrigin: '50% 100%',
+              transform: `translate(${(1 - enter) * fromX}px, ${(1 - enter) * fromY + idle - talk * 10}px) scale(${scale})`,
             }}
           />
         );
@@ -97,50 +167,86 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number}> = ({scene, d
         {scene.title}
       </div>
 
-      <div
-        style={{
-          position: 'absolute',
-          left: 80,
-          right: 80,
-          bottom: 30,
-          display: 'flex',
-          justifyContent: 'center',
-        }}
-      >
-        <span
+      {captions && captionText && (
+        <div
           style={{
-            color: '#ffffff',
-            fontSize: 28,
-            lineHeight: 1.3,
-            textAlign: 'center',
-            padding: '10px 20px',
-            borderRadius: 14,
-            backgroundColor: 'rgba(0,0,0,0.45)',
+            position: 'absolute',
+            left: 80,
+            right: 80,
+            bottom: 30,
+            display: 'flex',
+            justifyContent: 'center',
           }}
         >
-          {scene.narration}
-        </span>
-      </div>
+          <span
+            style={{
+              color: '#ffffff',
+              fontSize: 28,
+              lineHeight: 1.3,
+              textAlign: 'center',
+              padding: '10px 20px',
+              borderRadius: 14,
+              backgroundColor: 'rgba(0,0,0,0.45)',
+            }}
+          >
+            {captionText}
+          </span>
+        </div>
+      )}
+
+      {dim > 0 && <AbsoluteFill style={{backgroundColor: `rgba(0,0,0,${dim})`}} />}
 
       {scene.audioUrl && <Html5Audio src={scene.audioUrl} />}
+
+      {timeline.map((t) =>
+        t.line.audioUrl ? (
+          <Sequence key={t.line.id} from={t.startFrame} durationInFrames={Math.max(1, t.endFrame - t.startFrame + 6)}>
+            <Html5Audio src={t.line.audioUrl} />
+          </Sequence>
+        ) : null,
+      )}
     </AbsoluteFill>
   );
 };
 
 export const VideoFromPlan: React.FC<{plan: Plan}> = ({plan}) => {
+  const total = planDurationInFrames(plan);
+  const track = plan.music ? MUSIC_TRACKS.find((t) => t.id === plan.music?.trackId) : undefined;
+  const captions = plan.captions !== false;
+  const fadeIn = Math.max(1, Math.min(30, Math.floor(total / 4)));
+  const fadeOut = Math.max(1, Math.min(60, Math.floor(total / 4)));
+  const musicVolume = plan.music?.volume ?? 0;
+
   let from = 0;
   return (
-    <AbsoluteFill>
-      {plan.scenes.map((scene) => {
+    <AbsoluteFill style={{backgroundColor: '#000000', overflow: 'hidden'}}>
+      {plan.scenes.map((scene, i) => {
         const durationInFrames = Math.max(1, Math.round(scene.durationSec * plan.fps));
         const start = from;
         from += durationInFrames;
+        // A scene stays visible a little longer so the next one can slide in over it.
+        const extra = i < plan.scenes.length - 1 ? TRANSITION_FRAMES : 0;
         return (
-          <Sequence key={scene.id} from={start} durationInFrames={durationInFrames}>
-            <SceneView scene={scene} durationInFrames={durationInFrames} />
+          <Sequence key={scene.id} from={start} durationInFrames={durationInFrames + extra}>
+            <SceneView scene={scene} durationInFrames={durationInFrames} isFirst={i === 0} captions={captions} />
           </Sequence>
         );
       })}
+
+      {track && (
+        <Html5Audio
+          src={staticFile(`music/${track.file}`)}
+          loop
+          loopVolumeCurveBehavior="extend"
+          volume={(f) =>
+            musicVolume *
+            interpolate(f, [0, fadeIn, total - fadeOut, total], [0, 1, 1, 0], {
+              extrapolateLeft: 'clamp',
+              extrapolateRight: 'clamp',
+            })
+          }
+        />
+      )}
     </AbsoluteFill>
   );
 };

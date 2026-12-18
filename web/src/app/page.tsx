@@ -6,6 +6,7 @@ import {Player} from '@remotion/player';
 import {createClient} from '@/lib/supabase/client';
 import {VideoFromPlan} from '@/remotion/VideoFromPlan';
 import {planDurationInFrames, type CharacterLayer, type Layer, type Plan, type Scene} from '@/remotion/plan';
+import {DEFAULT_MUSIC_VOLUME, MUSIC_TRACKS} from '@/lib/music';
 
 type VoiceResult = {id: string; audioPath: string; audioUrl: string; audioSec: number};
 type ImageResult = {id: string; imagePath: string; imageUrl: string};
@@ -718,6 +719,42 @@ export default function Home() {
               </button>
             </p>
           )}
+          <div className="mt-4 flex flex-wrap items-center gap-6 text-sm text-gray-700">
+            <label>
+              Music
+              <select
+                className="ml-2 rounded border p-1"
+                value={plan.music?.trackId ?? ''}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const next: Plan = {...plan, music: id ? {trackId: id, volume: DEFAULT_MUSIC_VOLUME} : undefined};
+                  setPlan(next);
+                  void saveEpisode(next, episodeId);
+                }}
+              >
+                <option value="">Off</option>
+                {MUSIC_TRACKS.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.mood})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                className="mr-2"
+                checked={plan.captions !== false}
+                onChange={(e) => {
+                  const next: Plan = {...plan, captions: e.target.checked};
+                  setPlan(next);
+                  void saveEpisode(next, episodeId);
+                }}
+              />
+              Show captions
+            </label>
+          </div>
+
           <ol className="mt-6 space-y-3">
             {plan.scenes.map((s, i) => {
               const photo = s.layers?.find((l) => l.type === 'image' && l.url);

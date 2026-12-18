@@ -1,9 +1,10 @@
-// 7b export route.ts
+// 8a export route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {processQueue} from '@/lib/renderQueue';
 import {collectPaths} from '@/lib/media';
+import {MUSIC_IDS} from '@/lib/music';
 
 const mediaPath = z.string().regex(/^[0-9a-f-]{36}\/(audio|images|photos)\/[0-9a-f-]{36}\.(mp3|jpg)$/);
 const characterPath = z.string().regex(/^[0-9a-f-]{36}\/(characters|poses)\/[0-9a-f-]{36}\.png$/);
@@ -30,27 +31,40 @@ const characterLayer = z.object({
 
 const layer = z.discriminatedUnion('type', [imageLayer, characterLayer]);
 
+const dialogueLine = z.object({
+  id: z.string().max(40),
+  characterId: z.string().uuid().nullable(),
+  speakerName: z.string().max(60),
+  text: z.string().max(300),
+  voice: z.string().max(20),
+  audioPath: mediaPath.optional(),
+  audioSec: z.number().min(0).max(120).optional(),
+});
+
 const Input = z.object({
   plan: z.object({
     title: z.string().max(200),
     fps: z.literal(30),
     width: z.literal(1280),
     height: z.literal(720),
-    starter: z.enum(['explainer', 'business', 'teacher']).optional(),
+    starter: z.enum(['explainer', 'business', 'teacher', 'story']).optional(),
     seriesId: z.string().uuid().optional(),
+    music: z.object({trackId: z.enum(MUSIC_IDS), volume: z.number().min(0).max(1)}).optional(),
+    captions: z.boolean().optional(),
     scenes: z
       .array(
         z.object({
           id: z.string().max(40),
           title: z.string().max(200),
           narration: z.string().max(600),
-          durationSec: z.number().min(1).max(60),
+          durationSec: z.number().min(1).max(120),
           visualIdea: z.string().max(400),
           background: hex,
           textColor: hex,
           audioPath: mediaPath.optional(),
           imagePath: mediaPath.optional(),
           layers: z.array(layer).max(6).optional(),
+          dialogue: z.array(dialogueLine).max(8).optional(),
         }),
       )
       .min(1)
@@ -107,6 +121,7 @@ export async function GET() {
   const {data: auth} = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
   void processQueue();
+
   const {data} = await supabase
     .from('render_jobs')
     .select('id,status,progress')
