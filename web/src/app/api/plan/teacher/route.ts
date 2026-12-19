@@ -1,15 +1,17 @@
-// 7b teacher plan route.ts
+// 8c teacher plan route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {signPlan} from '@/lib/media';
+import {MAX_CAST, NARRATOR_VOICES} from '@/lib/style';
 import type {CharacterLayer} from '@/remotion/plan';
 
 const anthropic = new Anthropic();
 
 const Input = z.object({
-  seriesId: z.string().uuid(),
+  characterIds: z.array(z.string().uuid()).min(1).max(MAX_CAST),
+  narratorVoice: z.enum(NARRATOR_VOICES).default('alloy'),
   idea: z.string().trim().min(10).max(1000),
   audience: z.string().trim().max(200).optional(),
 });
@@ -103,29 +105,22 @@ const tool = {
 export async function POST(req: Request) {
   const parsed = Input.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({error: 'Please choose a series and describe the topic (at least a sentence).'}, {status: 400});
+    return NextResponse.json({error: 'Please choose your characters and describe the topic (at least a sentence).'}, {status: 400});
   }
   const supabase = await createClient();
   const {data: auth} = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
-  const {seriesId, idea, audience} = parsed.data;
+  const {characterIds, narratorVoice, idea, audience} = parsed.data;
 
   try {
-    const {data: series} = await supabase
-      .from('series')
-      .select('id,name,narrator_voice')
-      .eq('id', seriesId)
-      .maybeSingle();
-    if (!series) return NextResponse.json({error: 'Series not found.'}, {status: 404});
-
     const {data: chars} = await supabase
       .from('characters')
       .select('id,name,description,image_path')
-      .eq('series_id', seriesId)
+      .in('id', characterIds)
       .order('created_at', {ascending: true});
     if (!chars || chars.length === 0) {
-      return NextResponse.json({error: 'Add at least one character to this series first.'}, {status: 400});
+      return NextResponse.json({error: 'Please choose at least one character.'}, {status: 400});
     }
     const {data: poses} = await supabase
       .from('character_poses')
@@ -153,7 +148,7 @@ export async function POST(req: Request) {
         {
           role: 'user',
           content:
-            `Series: ${series.name}\nCast:\n${castText}\n\n` +
+            `Cast:\n${castText}\n\n` +
             `Topic for this episode:\n"""\n${idea}\n"""\n` +
             (audience ? `Audience: ${audience}\n` : '') +
             'Create the episode plan now by calling save_plan.',
@@ -222,8 +217,7 @@ export async function POST(req: Request) {
       width: 1280,
       height: 720,
       starter: 'teacher' as const,
-      seriesId,
-      narratorVoice: series.narrator_voice as string,
+      narratorVoice,
       scenes,
     };
     const signed = await signPlan(supabase, plan);

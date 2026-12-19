@@ -1,4 +1,4 @@
-// 7a candidates route.ts
+// 8c candidates route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -11,7 +11,6 @@ const openai = new OpenAI();
 
 const pngPath = z.string().regex(/^[0-9a-f-]{36}\/characters\/[0-9a-f-]{36}\.png$/);
 const Input = z.object({
-  seriesId: z.string().uuid(),
   description: z.string().trim().min(10).max(500),
   discard: z.array(pngPath).max(5).optional(),
 });
@@ -31,9 +30,6 @@ export async function POST(req: Request) {
   const {data: auth} = await supabase.auth.getUser();
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
-
-  const {data: series} = await supabase.from('series').select('id').eq('id', parsed.data.seriesId).maybeSingle();
-  if (!series) return NextResponse.json({error: 'Series not found.'}, {status: 404});
 
   const results = await Promise.all(
     VARIATIONS.map(async (variation) => {

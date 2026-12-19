@@ -1,22 +1,30 @@
-// 7b page.tsx
+// 8c page.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Player} from '@remotion/player';
 import {createClient} from '@/lib/supabase/client';
 import {VideoFromPlan} from '@/remotion/VideoFromPlan';
-import {planDurationInFrames, type CharacterLayer, type Layer, type Plan, type Scene} from '@/remotion/plan';
+import {
+  dialogueDurationSec,
+  planDurationInFrames,
+  type CharacterLayer,
+  type Layer,
+  type Plan,
+  type Scene,
+} from '@/remotion/plan';
 import {DEFAULT_MUSIC_VOLUME, MUSIC_TRACKS} from '@/lib/music';
+import {MAX_CAST, NARRATOR_VOICES} from '@/lib/style';
 
 type VoiceResult = {id: string; audioPath: string; audioUrl: string; audioSec: number};
 type ImageResult = {id: string; imagePath: string; imageUrl: string};
 type PoseResult = {key: string; poseId: string; path: string; url: string};
 type EpisodeRow = {id: string; title: string; updated_at: string};
-type SeriesOption = {id: string; name: string; narratorVoice: string; characters: {id: string; name: string}[]};
+type CharacterOption = {id: string; name: string; voice: string; imageUrl?: string};
 type JobStatus = 'queued' | 'rendering' | 'done' | 'failed';
 type ExportState = {status: JobStatus; progress: number};
 type ExportPoll = ExportState & {error?: string | null; videoUrl?: string};
-type Mode = 'explain' | 'product' | 'teach';
+type Mode = 'explain' | 'product' | 'teach' | 'story';
 
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -44,8 +52,9 @@ export default function Home() {
   const [audience, setAudience] = useState('');
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]);
-  const [seriesList, setSeriesList] = useState<SeriesOption[]>([]);
-  const [seriesId, setSeriesId] = useState('');
+  const [characters, setCharacters] = useState<CharacterOption[]>([]);
+  const [castIds, setCastIds] = useState<string[]>([]);
+  const [narratorVoice, setNarratorVoice] = useState('alloy');
   const [stage, setStage] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [episodeId, setEpisodeId] = useState<string | null>(null);
@@ -62,7 +71,6 @@ export default function Home() {
   const exporting = starting || job?.status === 'queued' || job?.status === 'rendering';
    // Exports run in the background, so they don't block the rest of the app.
   const busy = loading || voicing || imaging;
-  const seriesWithCast = seriesList.filter((s) => s.characters.length > 0);
 
   const refreshList = useCallback(async () => {
     try {
@@ -73,12 +81,10 @@ export default function Home() {
     }
   }, []);
 
-  const refreshSeries = useCallback(async () => {
+  const refreshCharacters = useCallback(async () => {
     try {
-      const d = await callApi<{series: SeriesOption[]}>('/api/series');
-      setSeriesList(d.series);
-      const first = d.series.find((s) => s.characters.length > 0);
-      setSeriesId((cur) => cur || first?.id || '');
+      const d = await callApi<{characters: CharacterOption[]}>('/api/characters');
+      setCharacters(d.characters);
     } catch {
       // Only needed for the teaching mode.
     }
@@ -86,7 +92,7 @@ export default function Home() {
 
   useEffect(() => {
     void refreshList();
-    void refreshSeries();
+    void refreshCharacters();
     // If an export is still running (for example after a page reload), pick it up again.
     void (async () => {
       try {
@@ -98,13 +104,8 @@ export default function Home() {
       } catch {
         // Nothing to resume.
       }
-          const wanted = new URLSearchParams(window.location.search).get('series');
-    if (wanted) {
-      setMode('teach');
-      setSeriesId(wanted);
-    }
     })();
-  }, [refreshList, refreshSeries]);
+  }, [refreshList, refreshCharacters]);
 
   // Check on the export every two seconds until it finishes.
   useEffect(() => {
@@ -174,6 +175,36 @@ export default function Home() {
     );
   }
 
+  function toggleCast(id: string) {
+    setCastIds((cur) => {
+      if (cur.includes(id)) return cur.filter((x) => x !== id);
+      return cur.length >= MAX_CAST ? cur : [...cur, id];
+    });
+  }
+
+  // Changing what a character says means the line has to be recorded again.
+  function updateLine(sceneId: string, lineId: string, text: string) {
+    setPlan((p) =>
+      p
+        ? {
+            ...p,
+            scenes: p.scenes.map((s) =>
+              s.id !== sceneId
+                ? s
+                : {
+                    ...s,
+                    dialogue: s.dialogue?.map((l) =>
+                      l.id === lineId
+                        ? {...l, text, audioPath: undefined, audioUrl: undefined, audioSec: undefined}
+                        : l,
+                    ),
+                  },
+            ),
+          }
+        : p,
+    );
+  }
+
   async function saveEpisode(p: Plan, id: string | null): Promise<string | null> {
     try {
       const d = await callApi<{id: string}>('/api/episodes', {id: id ?? undefined, title: p.title, plan: p});
@@ -212,7 +243,28 @@ export default function Home() {
     setStage('Planning your episode with your characters…');
     try {
       const data = await callApi<{plan: Plan}>('/api/plan/teacher', {
-        seriesId,
+        characterIds: castIds,
+        narratorVoice,
+        idea,
+        audience: audience || undefined,
+      });
+      setPlan(data.plan);
+      await saveEpisode(data.plan, null);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setLoading(false);
+      setStage('');
+    }
+  }
+
+  async function createStory() {
+    startOver();
+    setStage('Writing your story with your characters…');
+    try {
+      const data = await callApi<{plan: Plan}>('/api/plan/story', {
+        characterIds: castIds,
+        narratorVoice,
         idea,
         audience: audience || undefined,
       });
@@ -316,13 +368,65 @@ export default function Home() {
     }
   }
 
+  // Story mode: records every spoken line in its own character's voice.
+  async function addDialogueVoices() {
+    if (!plan) return;
+    const todo = plan.scenes.flatMap((s) => (s.dialogue ?? []).filter((l) => !l.audioPath));
+    if (todo.length === 0) {
+      setError("Every line already has a voice. Edit a line's text if you want to record it again.");
+      return;
+    }
+    setVoicing(true);
+    setError('');
+    let current = plan;
+    try {
+      for (let i = 0; i < todo.length; i += 8) {
+        const chunk = todo.slice(i, i + 8);
+        const d = await callApi<{lines: VoiceResult[]}>('/api/voice', {
+          lines: chunk.map((l) => ({id: l.id, text: l.text, voice: l.voice, emotion: l.emotion})),
+        });
+        const byId = new Map(d.lines.map((x) => [x.id, x] as const));
+        current = {
+          ...current,
+          scenes: current.scenes.map((s) =>
+            s.dialogue
+              ? {
+                  ...s,
+                  dialogue: s.dialogue.map((l) => {
+                    const a = byId.get(l.id);
+                    return a ? {...l, audioPath: a.audioPath, audioUrl: a.audioUrl, audioSec: a.audioSec} : l;
+                  }),
+                }
+              : s,
+          ),
+        };
+        setPlan(current);
+      }
+      // Each scene lasts as long as its spoken lines.
+      current = {
+        ...current,
+        scenes: current.scenes.map((s) =>
+          s.dialogue && s.dialogue.length > 0 && s.dialogue.every((l) => typeof l.audioSec === 'number')
+            ? {...s, durationSec: dialogueDurationSec(s.dialogue)}
+            : s,
+        ),
+      };
+      setPlan(current);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setVoicing(false);
+      await saveEpisode(current, episodeId);
+    }
+  }
+
   // Draws a picture for every scene that has none (and is not using one of your own photos).
   async function runImages(p: Plan): Promise<{plan: Plan; failed: string[]}> {
     const todo = p.scenes.filter((s) => !s.imagePath && !s.layers?.some((l) => l.type === 'image'));
     if (todo.length === 0) return {plan: p, failed: []};
     const data = await callApi<{scenes: ImageResult[]; failed: {id: string; reason: string}[]}>('/api/images', {
       scenes: todo.map((s) => ({id: s.id, visualIdea: s.visualIdea})),
-      backgroundOnly: p.starter === 'teacher',
+      backgroundOnly: p.starter === 'teacher' || p.starter === 'story',
     });
     const byId = new Map(data.scenes.map((s) => [s.id, s] as const));
     const next: Plan = {
@@ -449,6 +553,10 @@ export default function Home() {
       setError('Some characters have not been drawn yet. Press "Draw backgrounds and characters" first.');
       return;
     }
+    if (plan.scenes.some((s) => s.dialogue?.some((l) => !l.audioPath))) {
+      setError('Some lines have no voice yet. Press "Add voices" first.');
+      return;
+    }
     setStarting(true);
     setError('');
     setVideoUrl('');
@@ -491,6 +599,7 @@ export default function Home() {
   }
   const isProductVideo = plan?.starter === 'business';
   const isTeacherVideo = plan?.starter === 'teacher';
+  const isStoryVideo = plan?.starter === 'story';
 
   const modeButton = (m: Mode, label: string) => (
     <button
@@ -508,8 +617,8 @@ export default function Home() {
       <button className="text-sm text-gray-600 underline" onClick={signOut}>
         Sign out
       </button>
-      <a className="ml-4 text-sm text-blue-700 underline" href="/series">
-        My series
+      <a className="ml-4 text-sm text-blue-700 underline" href="/characters">
+        My characters
       </a>
       <p className="mt-1 text-gray-600">Tell me your video idea and I will plan it with you.</p>
 
@@ -535,6 +644,7 @@ export default function Home() {
       <div className="mt-6 flex flex-wrap gap-2">
         {modeButton('explain', 'Explain an idea')}
         {modeButton('teach', 'Teach with my characters')}
+        {modeButton('story', 'Tell a story')}
         {modeButton('product', 'Promote my product')}
       </div>
 
@@ -563,27 +673,61 @@ export default function Home() {
         </>
       )}
 
-      {mode === 'teach' && (
+      {(mode === 'teach' || mode === 'story') && (
         <>
-          {seriesWithCast.length === 0 ? (
+          {characters.length === 0 ? (
             <p className="mt-4 text-gray-700">
-              To teach with characters, you first need a series with at least one character.{' '}
-              <a className="text-blue-700 underline" href="/series">
-                Create a series
+              To {mode === 'story' ? 'tell a story' : 'teach'} with characters, you first need at least one character.{' '}
+              <a className="text-blue-700 underline" href="/characters">
+                Create a character
               </a>
             </p>
           ) : (
             <>
-              <label className="mt-4 block text-sm text-gray-700">
-                Series
+              <p className="mt-4 text-sm text-gray-700">
+                Choose the characters for this episode (up to {MAX_CAST}). {castIds.length} chosen.{' '}
+                <a className="text-blue-700 underline" href="/characters">
+                  Manage characters
+                </a>
+              </p>
+              <div className="mt-2 flex flex-wrap gap-3">
+                {characters.map((c) => {
+                  const on = castIds.includes(c.id);
+                  const locked = !on && castIds.length >= MAX_CAST;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={busy || locked}
+                      onClick={() => toggleCast(c.id)}
+                      className={`w-28 rounded border-2 p-1 text-center disabled:opacity-40 ${
+                        on ? 'border-blue-600 bg-blue-50' : 'border-gray-200'
+                      }`}
+                    >
+                      <div className="flex h-20 items-center justify-center rounded bg-gray-200">
+                        {c.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={c.imageUrl} alt={c.name} className="h-full w-full object-contain" />
+                        )}
+                      </div>
+                      <div className="mt-1 text-sm font-semibold">
+                        {on ? '✓ ' : ''}
+                        {c.name}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="mt-3 block text-sm text-gray-700">
+                Narrator voice
                 <select
                   className="ml-2 rounded border p-1"
-                  value={seriesId}
-                  onChange={(e) => setSeriesId(e.target.value)}
+                  value={narratorVoice}
+                  onChange={(e) => setNarratorVoice(e.target.value)}
                 >
-                  {seriesWithCast.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.characters.map((c) => c.name).join(', ')})
+                  {NARRATOR_VOICES.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
                     </option>
                   ))}
                 </select>
@@ -591,22 +735,34 @@ export default function Home() {
               <textarea
                 className="mt-3 w-full rounded border p-3"
                 rows={4}
-                placeholder="What is this episode about? Example: How banks keep your savings safe"
+                placeholder={
+                  mode === 'story'
+                    ? 'What is the story about? Example: Mr. Kamau and John find a lost puppy and help it get home'
+                    : 'What is this episode about? Example: How banks keep your savings safe'
+                }
                 value={idea}
                 onChange={(e) => setIdea(e.target.value)}
               />
               <input
                 className="mt-3 w-full rounded border p-3"
-                placeholder="Who is it for? Example: adults new to saving"
+                placeholder={
+                  mode === 'story'
+                    ? 'Who is it for? Example: children aged 5 to 7'
+                    : 'Who is it for? Example: adults new to saving'
+                }
                 value={audience}
                 onChange={(e) => setAudience(e.target.value)}
               />
               <button
                 className="mt-4 rounded bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-50"
-                disabled={busy || idea.trim().length < 10 || !seriesId}
-                onClick={createTeacher}
+                disabled={busy || idea.trim().length < 10 || castIds.length === 0}
+                onClick={mode === 'story' ? createStory : createTeacher}
               >
-                {loading ? stage || 'Planning your episode…' : 'Create my episode plan'}
+                {loading
+                  ? stage || 'Planning your episode…'
+                  : mode === 'story'
+                    ? 'Write my story'
+                    : 'Create my episode plan'}
               </button>
             </>
           )}
@@ -683,11 +839,11 @@ export default function Home() {
           <button
             className="mt-3 rounded bg-green-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
             disabled={busy}
-            onClick={addVoice}
+            onClick={isStoryVideo ? addDialogueVoices : addVoice}
           >
-            {voicing ? 'Recording narration…' : 'Add narration'}
+            {voicing ? 'Recording…' : isStoryVideo ? 'Add voices' : 'Add narration'}
           </button>
-          {isTeacherVideo && (
+          {(isTeacherVideo || isStoryVideo) && (
             <button
               className="ml-3 mt-3 rounded bg-purple-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
               disabled={busy}
@@ -696,7 +852,7 @@ export default function Home() {
               {imaging ? 'Drawing… (a minute or two)' : 'Draw backgrounds and characters'}
             </button>
           )}
-          {!isProductVideo && !isTeacherVideo && (
+          {!isProductVideo && !isTeacherVideo && !isStoryVideo && (
             <button
               className="ml-3 mt-3 rounded bg-purple-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
               disabled={busy}
@@ -769,7 +925,10 @@ export default function Home() {
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold">
-                        Scene {i + 1} ({s.durationSec}s){s.audioPath ? '' : ' · no voice yet'}
+                        Scene {i + 1} ({s.durationSec}s)
+                        {(s.dialogue && s.dialogue.length > 0 ? s.dialogue.every((l) => l.audioPath) : s.audioPath)
+                          ? ''
+                          : ' · no voice yet'}
                       </div>
                       <input
                         className="mt-1 w-full rounded border p-1 font-semibold"
@@ -778,19 +937,36 @@ export default function Home() {
                         onChange={(e) => updateScene(s.id, {title: e.target.value})}
                         onBlur={() => void saveEpisode(plan, episodeId)}
                       />
-                      <textarea
-                        className="mt-1 w-full rounded border p-1 text-sm"
-                        rows={3}
-                        maxLength={500}
-                        value={s.narration}
-                        onChange={(e) =>
-                          updateScene(s.id, {narration: e.target.value, audioPath: undefined, audioUrl: undefined})
-                        }
-                        onBlur={() => void saveEpisode(plan, episodeId)}
-                      />
+                      {s.dialogue && s.dialogue.length > 0 ? (
+                        s.dialogue.map((l) => (
+                          <label key={l.id} className="mt-1 block text-xs text-gray-500">
+                            {l.speakerName} · {l.voice}
+                            {l.emotion ? `, ${l.emotion}` : ''}
+                            {l.audioPath ? '' : ' · no voice yet'}
+                            <input
+                              className="w-full rounded border p-1 text-sm text-gray-800"
+                              value={l.text}
+                              maxLength={250}
+                              onChange={(e) => updateLine(s.id, l.id, e.target.value)}
+                              onBlur={() => void saveEpisode(plan, episodeId)}
+                            />
+                          </label>
+                        ))
+                      ) : (
+                        <textarea
+                          className="mt-1 w-full rounded border p-1 text-sm"
+                          rows={3}
+                          maxLength={500}
+                          value={s.narration}
+                          onChange={(e) =>
+                            updateScene(s.id, {narration: e.target.value, audioPath: undefined, audioUrl: undefined})
+                          }
+                          onBlur={() => void saveEpisode(plan, episodeId)}
+                        />
+                      )}
                       {!photoUrl && (
                         <label className="mt-1 block text-xs text-gray-500">
-                          {isTeacherVideo ? 'Background' : 'Picture idea'}
+                          {isTeacherVideo || isStoryVideo ? 'Background' : 'Picture idea'}
                           <input
                             className="w-full rounded border p-1 text-sm text-gray-700"
                             value={s.visualIdea}

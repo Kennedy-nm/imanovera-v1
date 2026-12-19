@@ -1,18 +1,46 @@
-// 7a characters route.ts
+// 8c characters route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
-import {MAX_CHARACTERS} from '@/lib/style';
+import {MAX_CHARACTERS, NARRATOR_VOICES} from '@/lib/style';
 
 const pngPath = z.string().regex(/^[0-9a-f-]{36}\/characters\/[0-9a-f-]{36}\.png$/);
 const Input = z.object({
-  seriesId: z.string().uuid(),
   name: z.string().trim().min(1).max(60),
   description: z.string().trim().min(5).max(500),
   imagePath: pngPath,
+  voice: z.enum(NARRATOR_VOICES).default('alloy'),
   discard: z.array(pngPath).max(5).optional(),
 });
+
+// All of the person's characters, in one library.
+export async function GET() {
+  const supabase = await createClient();
+  const {data: auth} = await supabase.auth.getUser();
+  if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
+
+  const {data, error} = await supabase
+    .from('characters')
+    .select('id,name,description,image_path,voice')
+    .order('created_at', {ascending: true})
+    .limit(100);
+  if (error) {
+    console.error(error);
+    return NextResponse.json({error: 'Could not load your characters.'}, {status: 500});
+  }
+  const rows = data ?? [];
+  const urls = await signPaths(supabase, rows.map((c) => c.image_path as string));
+  return NextResponse.json({
+    characters: rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      description: c.description,
+      voice: c.voice,
+      imageUrl: urls.get(c.image_path as string),
+    })),
+  });
+}
 
 export async function POST(req: Request) {
   const parsed = Input.safeParse(await req.json().catch(() => null));
@@ -24,26 +52,20 @@ export async function POST(req: Request) {
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
-  const {seriesId, name, description, imagePath} = parsed.data;
+  const {name, description, imagePath, voice} = parsed.data;
   if (!imagePath.startsWith(`${user.id}/`)) {
     return NextResponse.json({error: 'That picture is not available.'}, {status: 400});
   }
 
-  const {data: series} = await supabase.from('series').select('id').eq('id', seriesId).maybeSingle();
-  if (!series) return NextResponse.json({error: 'Series not found.'}, {status: 404});
-
-  const {count} = await supabase
-    .from('characters')
-    .select('id', {count: 'exact', head: true})
-    .eq('series_id', seriesId);
+  const {count} = await supabase.from('characters').select('id', {count: 'exact', head: true});
   if ((count ?? 0) >= MAX_CHARACTERS) {
-    return NextResponse.json({error: `A series can have up to ${MAX_CHARACTERS} characters.`}, {status: 400});
+    return NextResponse.json({error: `You can keep up to ${MAX_CHARACTERS} characters for now.`}, {status: 400});
   }
 
   const {data: row, error} = await supabase
     .from('characters')
-    .insert({series_id: seriesId, name, description, image_path: imagePath})
-    .select('id,name,description,image_path')
+    .insert({name, description, image_path: imagePath, voice})
+    .select('id,name,description,image_path,voice')
     .single();
   if (error || !row) {
     console.error(error);
@@ -56,6 +78,12 @@ export async function POST(req: Request) {
 
   const urls = await signPaths(supabase, [row.image_path]);
   return NextResponse.json({
-    character: {id: row.id, name: row.name, description: row.description, imageUrl: urls.get(row.image_path)},
+    character: {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      voice: row.voice,
+      imageUrl: urls.get(row.image_path),
+    },
   });
 }
