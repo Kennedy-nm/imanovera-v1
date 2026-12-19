@@ -1,4 +1,4 @@
-// 9a export route.ts
+// 10a export route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
@@ -75,6 +75,13 @@ const Input = z.object({
 });
 
 export async function POST(req: Request) {
+  // The hosted site cannot render video yet (cloud rendering comes later). Stop before anything is charged.
+  if (process.env.VERCEL) {
+    return NextResponse.json(
+      {error: 'MP4 export is coming soon to the online version. You can still preview your video here.'},
+      {status: 503},
+    );
+  }
   const parsed = Input.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
