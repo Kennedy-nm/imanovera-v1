@@ -1,3 +1,4 @@
+// 10b proxy.ts
 import {createServerClient} from '@supabase/ssr';
 import {NextResponse, type NextRequest} from 'next/server';
 
@@ -29,9 +30,10 @@ export async function updateSession(request: NextRequest) {
   if (!signedIn && path.startsWith('/api')) {
     return NextResponse.json({error: 'Please sign in.'}, {status: 401});
   }
-  if (!signedIn && !path.startsWith('/login')) {
+  if (!signedIn && !path.startsWith('/login') && !path.startsWith('/welcome')) {
     const url = request.nextUrl.clone();
-    url.pathname = '/login';
+    // 10b: first-time visitors see the welcome page; other pages ask them to sign in.
+    url.pathname = path === '/' ? '/welcome' : '/login';
     return NextResponse.redirect(url);
   }
   return supabaseResponse;

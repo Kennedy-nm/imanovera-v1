@@ -1,3 +1,4 @@
+// 10c media.ts
 // 8a media.ts
 import type {SupabaseClient} from '@supabase/supabase-js';
 
@@ -32,7 +33,7 @@ export async function signPaths(supabase: SupabaseClient, paths: string[], expir
   if (paths.length === 0) return urls;
   const {data} = await supabase.storage.from(BUCKET).createSignedUrls(paths, expiresIn);
   for (const item of data ?? []) {
-    if (item.path && !item.error) urls.set(item.path, item.signedUrl);
+    if (item.path && !item.error && item.signedUrl) urls.set(item.path, item.signedUrl);
   }
   return urls;
 }
