@@ -1,8 +1,9 @@
-// 7b-fix export id route.ts
+// 9a export id route.ts
 import {NextResponse} from 'next/server';
 import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {cancelRunningJob, processQueue} from '@/lib/renderQueue';
+import {refundCredits} from '@/lib/credits';
 
 export async function GET(_req: Request, {params}: {params: Promise<{id: string}>}) {
   const {id} = await params;
@@ -39,7 +40,7 @@ export async function DELETE(_req: Request, {params}: {params: Promise<{id: stri
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
   // Only the owner can see the job, so this also proves it is theirs.
-  const {data: job} = await supabase.from('render_jobs').select('id,status').eq('id', id).maybeSingle();
+  const {data: job} = await supabase.from('render_jobs').select('id,status,spend_id').eq('id', id).maybeSingle();
   if (!job) return NextResponse.json({error: 'Export not found.'}, {status: 404});
   if (job.status !== 'queued' && job.status !== 'rendering') return NextResponse.json({ok: true});
 
@@ -54,6 +55,7 @@ export async function DELETE(_req: Request, {params}: {params: Promise<{id: stri
       .update({status: 'failed', error: 'Export cancelled.', finished_at: new Date().toISOString()})
       .eq('id', id)
       .in('status', ['queued', 'rendering']);
+    await refundCredits(job.spend_id as string | null);
   }
   return NextResponse.json({ok: true});
 }

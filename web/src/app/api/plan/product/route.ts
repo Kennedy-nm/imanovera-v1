@@ -1,9 +1,11 @@
-// 6b product plan route.ts
+// 9a product plan route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {signPlan} from '@/lib/media';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 
 const anthropic = new Anthropic();
 
@@ -92,6 +94,7 @@ export async function POST(req: Request) {
     return NextResponse.json({error: 'One of the photos is not available.'}, {status: 400});
   }
 
+  let chargeId: string | null = null;
   try {
     const images: string[] = [];
     for (const p of photos) {
@@ -111,6 +114,10 @@ export async function POST(req: Request) {
       type: 'text',
       text: `Description from the business owner:\n"""\n${description}\n"""\nCreate the video plan now by calling save_plan.`,
     });
+
+    const charge = await spendCredits(user.id, COST.productPlan, 'product plan');
+    if (!charge.ok) return notEnoughCredits(charge.balance, COST.productPlan);
+    chargeId = charge.id;
 
     const response = await anthropic.messages.create({
       model: 'claude-sonnet-5-5',
@@ -153,6 +160,7 @@ export async function POST(req: Request) {
     const signed = await signPlan(supabase, plan);
     return NextResponse.json({plan: signed});
   } catch (e) {
+    await refundCredits(chargeId);
     console.error(e);
     return NextResponse.json({error: 'Could not create a plan right now. Please try again.'}, {status: 500});
   }

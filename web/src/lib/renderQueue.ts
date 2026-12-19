@@ -1,4 +1,4 @@
-// 7b-fix renderQueue.ts
+// 9a renderQueue.ts
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {spawn, type ChildProcess} from 'node:child_process';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {collectPaths, signPaths, signPlan} from '@/lib/media';
+import {refundCredits} from '@/lib/credits';
 
 type QueueState = {
   running: boolean;
@@ -20,7 +21,7 @@ state.started ??= false;
 state.children ??= new Map();
 state.cancelled ??= new Set();
 
-type Job = {id: string; owner_id: string; plan: Record<string, unknown>};
+type Job = {id: string; owner_id: string; plan: Record<string, unknown>; spend_id: string | null};
 
 class UserFacingError extends Error {}
 
@@ -158,6 +159,8 @@ async function runJob(admin: SupabaseClient, job: Job) {
         finished_at: new Date().toISOString(),
       })
       .eq('id', job.id);
+    // A failed or cancelled export does not cost credits.
+    await refundCredits(job.spend_id);
   } finally {
     state.cancelled.delete(job.id);
     if (tmp) await rm(tmp, {recursive: true, force: true});
@@ -174,20 +177,22 @@ export async function processQueue() {
     // After a server restart, any job still marked "rendering" was interrupted.
     if (!state.started) {
       state.started = true;
-      await admin
+      const {data: interrupted} = await admin
         .from('render_jobs')
         .update({
           status: 'failed',
           error: 'The export was interrupted. Please try again.',
           finished_at: new Date().toISOString(),
         })
-        .eq('status', 'rendering');
+        .eq('status', 'rendering')
+        .select('spend_id');
+      for (const j of interrupted ?? []) await refundCredits(j.spend_id as string | null);
     }
 
     while (true) {
       const {data: next} = await admin
         .from('render_jobs')
-        .select('id,owner_id,plan')
+        .select('id,owner_id,plan,spend_id')
         .eq('status', 'queued')
         .order('created_at', {ascending: true})
         .limit(1)

@@ -1,4 +1,4 @@
-// 8c page.tsx
+// 9a page.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
 import {useRouter} from 'next/navigation';
@@ -14,7 +14,8 @@ import {
   type Scene,
 } from '@/remotion/plan';
 import {DEFAULT_MUSIC_VOLUME, MUSIC_TRACKS} from '@/lib/music';
-import {MAX_CAST, NARRATOR_VOICES} from '@/lib/style';
+import {MAX_CAST, NARRATOR_VOICES, voiceName} from '@/lib/style';
+import {COST} from '@/lib/pricing';
 
 type VoiceResult = {id: string; audioPath: string; audioUrl: string; audioSec: number};
 type ImageResult = {id: string; imagePath: string; imageUrl: string};
@@ -40,6 +41,8 @@ async function callApi<T>(url: string, body?: unknown): Promise<T> {
   );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  // Credits may have been used or given back, so the credits counter should refresh.
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('credits-changed'));
   return data as T;
 }
 
@@ -52,6 +55,7 @@ export default function Home() {
   const [audience, setAudience] = useState('');
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const [credits, setCredits] = useState<number | null>(null);
   const [characters, setCharacters] = useState<CharacterOption[]>([]);
   const [castIds, setCastIds] = useState<string[]>([]);
   const [narratorVoice, setNarratorVoice] = useState('alloy');
@@ -80,6 +84,23 @@ export default function Home() {
       // The list is a convenience; ignore failures here.
     }
   }, []);
+
+  // Plain fetch on purpose: callApi would announce another change and loop.
+  const refreshCredits = useCallback(async () => {
+    try {
+      const res = await fetch('/api/credits');
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && typeof d.balance === 'number') setCredits(d.balance);
+    } catch {
+      // The counter just stays as it was.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCredits();
+    window.addEventListener('credits-changed', refreshCredits);
+    return () => window.removeEventListener('credits-changed', refreshCredits);
+  }, [refreshCredits]);
 
   const refreshCharacters = useCallback(async () => {
     try {
@@ -383,7 +404,7 @@ export default function Home() {
       for (let i = 0; i < todo.length; i += 8) {
         const chunk = todo.slice(i, i + 8);
         const d = await callApi<{lines: VoiceResult[]}>('/api/voice', {
-          lines: chunk.map((l) => ({id: l.id, text: l.text, voice: l.voice, emotion: l.emotion})),
+          lines: chunk.map((l) => ({id: l.id, text: l.text, voice: l.voice, emotion: l.emotion, age: l.voiceAge})),
         });
         const byId = new Map(d.lines.map((x) => [x.id, x] as const));
         current = {
@@ -620,7 +641,15 @@ export default function Home() {
       <a className="ml-4 text-sm text-blue-700 underline" href="/characters">
         My characters
       </a>
+      <span className="ml-4 rounded bg-yellow-100 px-2 py-0.5 text-sm font-semibold">
+        Credits: {credits ?? '…'}
+      </span>
       <p className="mt-1 text-gray-600">Tell me your video idea and I will plan it with you.</p>
+      <p className="mt-1 text-xs text-gray-500">
+        What things cost: a plan {COST.plan} credits · each picture {COST.picture} · a new pose {COST.pose} · voices{' '}
+        {COST.voiceScene} per scene (stories: 1 per {COST.voiceLinesPerCredit} lines) · export {COST.export}. Failed
+        actions are refunded.
+      </p>
 
       {episodes.length > 0 && (
         <section className="mt-6">
@@ -727,7 +756,7 @@ export default function Home() {
                 >
                   {NARRATOR_VOICES.map((v) => (
                     <option key={v} value={v}>
-                      {v}
+                      {voiceName(v)}
                     </option>
                   ))}
                 </select>
@@ -941,6 +970,7 @@ export default function Home() {
                         s.dialogue.map((l) => (
                           <label key={l.id} className="mt-1 block text-xs text-gray-500">
                             {l.speakerName} · {l.voice}
+                            {l.voiceAge === 'child' ? ' (child)' : ''}
                             {l.emotion ? `, ${l.emotion}` : ''}
                             {l.audioPath ? '' : ' · no voice yet'}
                             <input

@@ -1,10 +1,12 @@
-// 7b poses route.ts
+// 9a poses route.ts
 import OpenAI, {toFile} from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits, creditBalance} from '@/lib/credits';
 
 const openai = new OpenAI();
 
@@ -35,6 +37,10 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
   const {requests} = parsed.data;
+
+  const needed = requests.length * COST.pose;
+  const balance = await creditBalance(user.id);
+  if (balance < needed) return notEnoughCredits(balance, needed);
   const ids = [...new Set(requests.map((r) => r.characterId))];
 
   try {
@@ -54,7 +60,12 @@ export async function POST(req: Request) {
 
     const results: (Done | Failed)[] = await Promise.all(
       requests.map(async (r): Promise<Done | Failed> => {
+        let spendId: string | null = null;
         try {
+          const charge = await spendCredits(user.id, COST.pose, 'pose');
+          if (!charge.ok) return {key: r.key, reason: 'error'};
+          spendId = charge.id;
+
           const out = await openai.images.edit({
             model: 'gpt-image-2.5-flare',
             image: await toFile(baseBytes.get(r.characterId)!, 'character.png', {type: 'image/png'}),
@@ -90,6 +101,7 @@ export async function POST(req: Request) {
 
           return {key: r.key, poseId: row.id as string, path};
         } catch (e) {
+          await refundCredits(spendId);
           const code = typeof e === 'object' && e !== null && 'code' in e ? String(e.code) : '';
           console.error(`Pose failed (${code || 'unknown'}): ${r.description}`);
           return {key: r.key, reason: code === 'moderation_blocked' ? 'blocked' : 'error'};

@@ -1,4 +1,4 @@
-// 8c candidates route.ts
+// 9a candidates route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -6,6 +6,8 @@ import {randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
 import {CHARACTER_PROMPT_PREFIX} from '@/lib/style';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 
 const openai = new OpenAI();
 
@@ -30,6 +32,9 @@ export async function POST(req: Request) {
   const {data: auth} = await supabase.auth.getUser();
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
+
+  const charge = await spendCredits(user.id, COST.characterOptions, 'character options');
+  if (!charge.ok) return notEnoughCredits(charge.balance, COST.characterOptions);
 
   const results = await Promise.all(
     VARIATIONS.map(async (variation) => {
@@ -59,6 +64,7 @@ export async function POST(req: Request) {
   );
   const ok = results.filter((r): r is {path: string} => r !== null);
   if (ok.length === 0) {
+    await refundCredits(charge.id);
     return NextResponse.json(
       {error: 'I could not draw that character. Try describing it a little differently.'},
       {status: 422},

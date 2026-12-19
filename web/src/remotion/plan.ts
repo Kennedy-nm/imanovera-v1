@@ -1,4 +1,4 @@
-// 8b plan.ts
+// 8d plan.ts
 export type ImageLayer = {
   id: string;
   type: 'image';
@@ -36,6 +36,8 @@ export type DialogueLine = {
   speakerName: string;
   text: string;
   voice: string;
+  // 'child' = spoken in a child-like voice.
+  voiceAge?: string;
   // How the line is spoken (see SPEECH_STYLES in lib/style.ts).
   emotion?: string;
   // Saved in the database:

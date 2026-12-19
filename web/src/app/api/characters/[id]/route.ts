@@ -1,10 +1,12 @@
-// 8b characters id route.ts
+// 8d characters id route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
-import {NARRATOR_VOICES} from '@/lib/style';
+import {NARRATOR_VOICES, VOICE_AGES} from '@/lib/style';
 
-const PatchInput = z.object({voice: z.enum(NARRATOR_VOICES)});
+const PatchInput = z
+  .object({voice: z.enum(NARRATOR_VOICES).optional(), voiceAge: z.enum(VOICE_AGES).optional()})
+  .refine((d) => d.voice || d.voiceAge);
 
 // Changes the voice of a character.
 export async function PATCH(req: Request, {params}: {params: Promise<{id: string}>}) {
@@ -16,9 +18,13 @@ export async function PATCH(req: Request, {params}: {params: Promise<{id: string
   const {data: auth} = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
+  const patch: {voice?: string; voice_age?: string} = {};
+  if (parsed.data.voice) patch.voice = parsed.data.voice;
+  if (parsed.data.voiceAge) patch.voice_age = parsed.data.voiceAge;
+
   const {data, error} = await supabase
     .from('characters')
-    .update({voice: parsed.data.voice})
+    .update(patch)
     .eq('id', id)
     .select('id')
     .maybeSingle();

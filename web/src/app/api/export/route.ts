@@ -1,10 +1,12 @@
-// 8a export route.ts
+// 9a export route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {processQueue} from '@/lib/renderQueue';
 import {collectPaths} from '@/lib/media';
 import {MUSIC_IDS} from '@/lib/music';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 
 const mediaPath = z.string().regex(/^[0-9a-f-]{36}\/(audio|images|photos)\/[0-9a-f-]{36}\.(mp3|jpg)$/);
 const characterPath = z.string().regex(/^[0-9a-f-]{36}\/(characters|poses)\/[0-9a-f-]{36}\.png$/);
@@ -102,12 +104,16 @@ export async function POST(req: Request) {
     return NextResponse.json({error: 'You already have an export in progress.'}, {status: 429});
   }
 
+  const charge = await spendCredits(user.id, COST.export, 'export');
+  if (!charge.ok) return notEnoughCredits(charge.balance, COST.export);
+
   const {data: job, error} = await supabase
     .from('render_jobs')
-    .insert({plan: parsed.data.plan, status: 'queued', progress: 0})
+    .insert({plan: parsed.data.plan, status: 'queued', progress: 0, spend_id: charge.id})
     .select('id')
     .single();
   if (error || !job) {
+    await refundCredits(charge.id);
     console.error(error);
     return NextResponse.json({error: 'Could not start the export. Please try again.'}, {status: 500});
   }

@@ -1,4 +1,5 @@
-// 8a-3 VideoFromPlan.tsx
+// 8d VideoFromPlan.tsx
+import {Fragment} from 'react';
 import {
   AbsoluteFill,
   Easing,
@@ -17,6 +18,9 @@ import {dialogueTimeline, planDurationInFrames, type CharacterLayer, type ImageL
 const FRAME_WIDTH = 1280;
 const FRAME_HEIGHT = 720;
 const TRANSITION_FRAMES = 24;
+
+// Each character in a scene gets its own colour, so you can see who is speaking.
+const SPEAKER_COLORS = ['#ffd166', '#6ee7b7', '#93c5fd'];
 
 const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: boolean; captions: boolean}> = ({
   scene,
@@ -63,11 +67,14 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
   const fade = interpolate(frame, [base, base + 15], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
   const rise = interpolate(frame, [base, base + 15], [24, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
 
-  const captionText = active
-    ? (active.line.characterId ? `${active.line.speakerName}: ` : '') + active.line.text
-    : hasDialogue
-      ? ''
-      : scene.narration;
+  const speakerIndex = active?.line.characterId
+    ? characters.findIndex((c) => c.characterId === active.line.characterId)
+    : -1;
+  const speakerChip =
+    active && active.line.characterId
+      ? {name: active.line.speakerName, color: SPEAKER_COLORS[Math.max(0, speakerIndex) % SPEAKER_COLORS.length]}
+      : null;
+  const captionText = active ? active.line.text : hasDialogue ? '' : scene.narration;
 
   return (
     <AbsoluteFill
@@ -130,9 +137,25 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
         const idle = Math.sin((frame + i * 11) / 9) * (speaking ? 2 : 5);
         const size = FRAME_HEIGHT * c.scale;
         const scale = (1 + talk * 0.035) * (quiet ? 0.97 : 1);
+        const color = SPEAKER_COLORS[i % SPEAKER_COLORS.length];
         return (
+          <Fragment key={c.id}>
+          {hasDialogue && (
+            <div
+              style={{
+                position: 'absolute',
+                left: c.x * FRAME_WIDTH - size * 0.28,
+                width: size * 0.56,
+                bottom: 92,
+                height: 14,
+                borderRadius: '50%',
+                backgroundColor: color,
+                opacity: speaking ? 0.95 : 0.3,
+                transform: `scaleX(${speaking ? 1.1 : 0.9})`,
+              }}
+            />
+          )}
           <Img
-            key={c.id}
             src={c.url!}
             style={{
               position: 'absolute',
@@ -146,6 +169,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
               transform: `translate(${(1 - enter) * fromX}px, ${(1 - enter) * fromY + idle - talk * 10}px) scale(${scale})`,
             }}
           />
+          </Fragment>
         );
       })}
 
@@ -189,6 +213,20 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
               backgroundColor: 'rgba(0,0,0,0.45)',
             }}
           >
+            {speakerChip && (
+              <b
+                style={{
+                  backgroundColor: speakerChip.color,
+                  color: '#111111',
+                  borderRadius: 10,
+                  padding: '2px 12px',
+                  marginRight: 12,
+                  fontSize: 24,
+                }}
+              >
+                {speakerChip.name}
+              </b>
+            )}
             {captionText}
           </span>
         </div>

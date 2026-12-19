@@ -1,4 +1,4 @@
-// 7b images route.ts
+// 9a images route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -6,6 +6,8 @@ import {randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
 import {FLAT_CARTOON_STYLE} from '@/lib/style';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits, creditBalance} from '@/lib/credits';
 
 const openai = new OpenAI();
 
@@ -43,10 +45,19 @@ export async function POST(req: Request) {
 
   const prefix = parsed.data.backgroundOnly ? BACKGROUND_STYLE : STYLE;
 
+  const needed = parsed.data.scenes.length * COST.picture;
+  const balance = await creditBalance(user.id);
+  if (balance < needed) return notEnoughCredits(balance, needed);
+
   try {
     const results: (Done | Failed)[] = await Promise.all(
       parsed.data.scenes.map(async (scene): Promise<Done | Failed> => {
+        let spendId: string | null = null;
         try {
+          const charge = await spendCredits(user.id, COST.picture, 'picture');
+          if (!charge.ok) return {id: scene.id, reason: 'error'};
+          spendId = charge.id;
+
           const result = await openai.images.generate({
             model: 'gpt-image-2.5-flare',
             prompt: prefix + scene.visualIdea,
@@ -76,6 +87,7 @@ export async function POST(req: Request) {
 
           return {id: scene.id, imagePath};
         } catch (e) {
+          await refundCredits(spendId);
           const code = typeof e === 'object' && e !== null && 'code' in e ? String(e.code) : '';
           console.error(`Picture failed for scene ${scene.id} (${code || 'unknown'}): ${scene.visualIdea}`);
           return {id: scene.id, reason: code === 'moderation_blocked' ? 'blocked' : 'error'};

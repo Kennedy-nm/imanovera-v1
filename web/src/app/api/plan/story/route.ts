@@ -1,9 +1,11 @@
-// 8c story plan route.ts
+// 9a story plan route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {signPlan} from '@/lib/media';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 import {MAX_CAST, NARRATOR_VOICES} from '@/lib/style';
 import {SPEECH_STYLE_IDS} from '@/lib/style';
 import type {CharacterLayer, DialogueLine} from '@/remotion/plan';
@@ -159,10 +161,11 @@ export async function POST(req: Request) {
 
   const {characterIds, narratorVoice, idea, audience} = parsed.data;
 
+  let chargeId: string | null = null;
   try {
     const {data: chars} = await supabase
       .from('characters')
-      .select('id,name,description,image_path,voice')
+      .select('id,name,description,image_path,voice,voice_age')
       .in('id', characterIds)
       .order('created_at', {ascending: true});
     if (!chars || chars.length === 0) {
@@ -184,6 +187,10 @@ export async function POST(req: Request) {
         return `- characterId ${c.id}: ${c.name}. Look: ${c.description}\n  Existing poses (plus "base" = original standing look):\n${poseText}`;
       })
       .join('\n');
+
+    const charge = await spendCredits(auth.user.id, COST.plan, 'story plan');
+    if (!charge.ok) return notEnoughCredits(charge.balance, COST.plan);
+    chargeId = charge.id;
 
     const response = await anthropic.messages.create({
       model: 'claude-sonnet-5-5',
@@ -269,6 +276,7 @@ export async function POST(req: Request) {
           speakerName: c ? (c.name as string) : 'Narrator',
           text: l.text,
           voice: c ? (c.voice as string) : narratorVoice,
+          voiceAge: c ? (c.voice_age as string) : 'adult',
           emotion,
         };
       });
@@ -299,6 +307,7 @@ export async function POST(req: Request) {
     const signed = await signPlan(supabase, plan);
     return NextResponse.json({plan: signed});
   } catch (e) {
+    await refundCredits(chargeId);
     console.error(e);
     return NextResponse.json({error: 'Could not write the story right now. Please try again.'}, {status: 500});
   }

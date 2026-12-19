@@ -1,9 +1,11 @@
-// 8c teacher plan route.ts
+// 9a teacher plan route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {signPlan} from '@/lib/media';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 import {MAX_CAST, NARRATOR_VOICES} from '@/lib/style';
 import type {CharacterLayer} from '@/remotion/plan';
 
@@ -113,6 +115,7 @@ export async function POST(req: Request) {
 
   const {characterIds, narratorVoice, idea, audience} = parsed.data;
 
+  let chargeId: string | null = null;
   try {
     const {data: chars} = await supabase
       .from('characters')
@@ -138,6 +141,10 @@ export async function POST(req: Request) {
         return `- characterId ${c.id}: ${c.name}. Look: ${c.description}\n  Existing poses (plus "base" = original standing look):\n${poseText}`;
       })
       .join('\n');
+
+    const charge = await spendCredits(auth.user.id, COST.plan, 'teacher plan');
+    if (!charge.ok) return notEnoughCredits(charge.balance, COST.plan);
+    chargeId = charge.id;
 
     const response = await anthropic.messages.create({
       model: 'claude-sonnet-5-5',
@@ -223,6 +230,7 @@ export async function POST(req: Request) {
     const signed = await signPlan(supabase, plan);
     return NextResponse.json({plan: signed});
   } catch (e) {
+    await refundCredits(chargeId);
     console.error(e);
     return NextResponse.json({error: 'Could not create a plan right now. Please try again.'}, {status: 500});
   }

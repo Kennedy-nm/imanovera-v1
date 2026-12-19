@@ -1,9 +1,10 @@
-// 8c characters page.tsx
+// 9a characters page.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
-import {MAX_CHARACTERS, NARRATOR_VOICES} from '@/lib/style';
+import {MAX_CHARACTERS, NARRATOR_VOICES, VOICE_AGES, voiceName} from '@/lib/style';
+import {COST} from '@/lib/pricing';
 
-type Character = {id: string; name: string; description: string; voice: string; imageUrl?: string};
+type Character = {id: string; name: string; description: string; voice: string; voiceAge: string; imageUrl?: string};
 type Candidate = {path: string; url?: string};
 
 async function callApi<T>(url: string, body?: unknown, method?: 'DELETE' | 'PATCH'): Promise<T> {
@@ -32,6 +33,8 @@ export default function CharactersPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [voice, setVoice] = useState('coral');
+  const [voiceAge, setVoiceAge] = useState('adult');
+  const [listening, setListening] = useState('');
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [drawing, setDrawing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -83,6 +86,7 @@ export default function CharactersPage() {
         description,
         imagePath: c.path,
         voice,
+        voiceAge,
         discard: candidates.filter((x) => x.path !== c.path).map((x) => x.path),
       });
       setCandidates([]);
@@ -96,13 +100,38 @@ export default function CharactersPage() {
     }
   }
 
-  async function changeVoice(id: string, v: string) {
+  async function changeVoice(id: string, patch: {voice?: string; voiceAge?: string}) {
     setError('');
     try {
-      await callApi(`/api/characters/${id}`, {voice: v}, 'PATCH');
-      setCharacters((list) => list.map((c) => (c.id === id ? {...c, voice: v} : c)));
+      await callApi(`/api/characters/${id}`, patch, 'PATCH');
+      setCharacters((list) => list.map((c) => (c.id === id ? {...c, ...patch} : c)));
     } catch (e) {
       setError(message(e));
+    }
+  }
+
+  // Plays a short sample of a voice.
+  async function listen(key: string, v: string, age: string) {
+    setListening(key);
+    setError('');
+    try {
+      const res = await fetch('/api/voice/sample', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({voice: v, age}),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Could not play the sample.');
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setListening('');
     }
   }
 
@@ -141,18 +170,41 @@ export default function CharactersPage() {
             <label className="block text-xs text-gray-600">
               Voice
               <select
-                className="ml-1 rounded border p-0.5"
+                className="ml-1 w-full rounded border p-0.5"
                 value={c.voice}
                 disabled={busy}
-                onChange={(e) => void changeVoice(c.id, e.target.value)}
+                onChange={(e) => void changeVoice(c.id, {voice: e.target.value})}
               >
                 {NARRATOR_VOICES.map((v) => (
                   <option key={v} value={v}>
-                    {v}
+                    {voiceName(v)}
                   </option>
                 ))}
               </select>
             </label>
+            <label className="block text-xs text-gray-600">
+              Sounds like
+              <select
+                className="ml-1 rounded border p-0.5"
+                value={c.voiceAge}
+                disabled={busy}
+                onChange={(e) => void changeVoice(c.id, {voiceAge: e.target.value})}
+              >
+                {VOICE_AGES.map((a) => (
+                  <option key={a} value={a}>
+                    {a === 'child' ? 'a child' : 'an adult'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="text-xs text-blue-700 underline"
+              disabled={busy || listening !== ''}
+              onClick={() => void listen(c.id, c.voice, c.voiceAge)}
+            >
+              {listening === c.id ? 'Playing…' : '▶ Listen'}
+            </button>
+            <br />
             <button className="text-xs text-red-600 underline" onClick={() => void remove(c.id)} disabled={busy}>
               Remove
             </button>
@@ -188,22 +240,51 @@ export default function CharactersPage() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
-          <label className="mt-2 block text-sm text-gray-700">
-            Voice of this character
-            <select className="ml-2 rounded border p-1" value={voice} onChange={(e) => setVoice(e.target.value)}>
-              {NARRATOR_VOICES.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-gray-700">
+            <label>
+              Voice of this character
+              <select className="ml-2 rounded border p-1" value={voice} onChange={(e) => setVoice(e.target.value)}>
+                {NARRATOR_VOICES.map((v) => (
+                  <option key={v} value={v}>
+                    {voiceName(v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Sounds like
+              <select
+                className="ml-2 rounded border p-1"
+                value={voiceAge}
+                onChange={(e) => setVoiceAge(e.target.value)}
+              >
+                {VOICE_AGES.map((a) => (
+                  <option key={a} value={a}>
+                    {a === 'child' ? 'a child' : 'an adult'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="text-blue-700 underline"
+              disabled={listening !== ''}
+              onClick={() => void listen('new', voice, voiceAge)}
+            >
+              {listening === 'new' ? 'Playing…' : '▶ Listen'}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-gray-500">
+            The labels are approximate, so press Listen to hear a voice first. A child voice is an imitation, not a
+            real child.
+          </p>
           <button
             className="mt-2 rounded bg-purple-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
             disabled={busy || description.trim().length < 10}
             onClick={draw}
           >
-            {drawing ? 'Drawing 3 options… (about 20 seconds)' : candidates.length > 0 ? 'Draw 3 new options' : 'Draw 3 options'}
+            {drawing
+              ? 'Drawing 3 options… (about 20 seconds)'
+              : `${candidates.length > 0 ? 'Draw 3 new options' : 'Draw 3 options'} (${COST.characterOptions} credits)`}
           </button>
 
           {candidates.length > 0 && (

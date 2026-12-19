@@ -1,9 +1,9 @@
-// 8c characters route.ts
+// 8d characters route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
-import {MAX_CHARACTERS, NARRATOR_VOICES} from '@/lib/style';
+import {MAX_CHARACTERS, NARRATOR_VOICES, VOICE_AGES} from '@/lib/style';
 
 const pngPath = z.string().regex(/^[0-9a-f-]{36}\/characters\/[0-9a-f-]{36}\.png$/);
 const Input = z.object({
@@ -11,6 +11,7 @@ const Input = z.object({
   description: z.string().trim().min(5).max(500),
   imagePath: pngPath,
   voice: z.enum(NARRATOR_VOICES).default('alloy'),
+  voiceAge: z.enum(VOICE_AGES).default('adult'),
   discard: z.array(pngPath).max(5).optional(),
 });
 
@@ -22,7 +23,7 @@ export async function GET() {
 
   const {data, error} = await supabase
     .from('characters')
-    .select('id,name,description,image_path,voice')
+    .select('id,name,description,image_path,voice,voice_age')
     .order('created_at', {ascending: true})
     .limit(100);
   if (error) {
@@ -37,6 +38,7 @@ export async function GET() {
       name: c.name,
       description: c.description,
       voice: c.voice,
+      voiceAge: c.voice_age,
       imageUrl: urls.get(c.image_path as string),
     })),
   });
@@ -52,7 +54,7 @@ export async function POST(req: Request) {
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
-  const {name, description, imagePath, voice} = parsed.data;
+  const {name, description, imagePath, voice, voiceAge} = parsed.data;
   if (!imagePath.startsWith(`${user.id}/`)) {
     return NextResponse.json({error: 'That picture is not available.'}, {status: 400});
   }
@@ -64,8 +66,8 @@ export async function POST(req: Request) {
 
   const {data: row, error} = await supabase
     .from('characters')
-    .insert({name, description, image_path: imagePath, voice})
-    .select('id,name,description,image_path,voice')
+    .insert({name, description, image_path: imagePath, voice, voice_age: voiceAge})
+    .select('id,name,description,image_path,voice,voice_age')
     .single();
   if (error || !row) {
     console.error(error);
@@ -83,6 +85,7 @@ export async function POST(req: Request) {
       name: row.name,
       description: row.description,
       voice: row.voice,
+      voiceAge: row.voice_age,
       imageUrl: urls.get(row.image_path),
     },
   });

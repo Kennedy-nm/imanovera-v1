@@ -1,11 +1,13 @@
-// 8b voice route.ts
+// 9a voice route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
-import {NARRATOR_VOICES, SPEECH_STYLES, type SpeechStyle} from '@/lib/style';
+import {COST, voiceLinesCost} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
+import {CHILD_VOICE_STYLE, NARRATOR_VOICES, SPEECH_STYLES, VOICE_AGES, type SpeechStyle} from '@/lib/style';
 
 const openai = new OpenAI();
 
@@ -27,6 +29,7 @@ const Input = z
           text: z.string().trim().min(1).max(300),
           voice: z.enum(NARRATOR_VOICES),
           emotion: z.string().max(20).nullish(),
+          age: z.enum(VOICE_AGES).nullish(),
         }),
       )
       .min(1)
@@ -48,7 +51,15 @@ export async function POST(req: Request) {
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
+  let chargeId: string | null = null;
   try {
+    const cost = parsed.data.lines
+      ? voiceLinesCost(parsed.data.lines.length)
+      : (parsed.data.scenes?.length ?? 0) * COST.voiceScene;
+    const charge = await spendCredits(user.id, cost, 'voices');
+    if (!charge.ok) return notEnoughCredits(charge.balance, cost);
+    chargeId = charge.id;
+
     const {parseBuffer} = await import('music-metadata');
 
     async function speak(item: {id: string; text: string; voice: (typeof NARRATOR_VOICES)[number]; style: string}) {
@@ -86,7 +97,12 @@ export async function POST(req: Request) {
         parsed.data.lines.map((l) => {
           const key = (l.emotion ?? 'warm') as SpeechStyle;
           const style = SPEECH_STYLES[key] ?? SPEECH_STYLES.warm;
-          return speak({id: l.id, text: l.text, voice: l.voice, style});
+          return speak({
+            id: l.id,
+            text: l.text,
+            voice: l.voice,
+            style: l.age === 'child' ? `${CHILD_VOICE_STYLE} ${style}` : style,
+          });
         }),
       );
       const urls = await signPaths(supabase, made.map((m) => m.audioPath));
@@ -102,6 +118,7 @@ export async function POST(req: Request) {
     const urls = await signPaths(supabase, made.map((m) => m.audioPath));
     return NextResponse.json({scenes: made.map((m) => ({...m, audioUrl: urls.get(m.audioPath)}))});
   } catch (e) {
+    await refundCredits(chargeId);
     console.error(e);
     return NextResponse.json({error: 'Could not create the voices right now. Please try again.'}, {status: 500});
   }

@@ -1,6 +1,10 @@
+// 9a plan route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
+import {createClient} from '@/lib/supabase/server';
+import {COST} from '@/lib/pricing';
+import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 
 const client = new Anthropic();
 
@@ -40,7 +44,16 @@ export async function POST(req: Request) {
   }
   const {idea, audience} = parsed.data;
 
+  const supabase = await createClient();
+  const {data: auth} = await supabase.auth.getUser();
+  if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
+
+  let chargeId: string | null = null;
   try {
+    const charge = await spendCredits(auth.user.id, COST.plan, 'plan');
+    if (!charge.ok) return notEnoughCredits(charge.balance, COST.plan);
+    chargeId = charge.id;
+
     const response = await client.messages.create({
       model: 'claude-sonnet-5-5',
       max_tokens: 3000,
@@ -98,6 +111,7 @@ export async function POST(req: Request) {
     };
     return NextResponse.json({plan});
   } catch (e) {
+    await refundCredits(chargeId);
     console.error(e);
     return NextResponse.json({error: 'Could not create a plan right now. Please try again.'}, {status: 500});
   }
