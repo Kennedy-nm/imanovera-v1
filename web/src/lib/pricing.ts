@@ -1,4 +1,4 @@
-// 9a pricing.ts
+// 9b pricing.ts
 // All prices and credit amounts live here. These are first guesses: change them after the beta, when you know your real costs.
 
 // What each action costs, in credits.
@@ -14,6 +14,9 @@ export const COST = {
 } as const;
 
 export const voiceLinesCost = (lines: number) => Math.ceil(lines / COST.voiceLinesPerCredit);
+
+// Roughly what one short finished video costs. Only used to explain plans to customers.
+export const CREDITS_PER_SHORT_VIDEO = 40;
 
 export const TRIAL_CREDITS = 40; // about one short video
 export const TRIAL_DAYS = 30;

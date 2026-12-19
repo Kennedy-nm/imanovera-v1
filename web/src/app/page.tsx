@@ -1,4 +1,4 @@
-// 9a page.tsx
+// 9b page.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
 import {useRouter} from 'next/navigation';
@@ -644,6 +644,9 @@ export default function Home() {
       <span className="ml-4 rounded bg-yellow-100 px-2 py-0.5 text-sm font-semibold">
         Credits: {credits ?? '…'}
       </span>
+      <a className="ml-2 text-sm text-blue-700 underline" href="/billing">
+        Get credits
+      </a>
       <p className="mt-1 text-gray-600">Tell me your video idea and I will plan it with you.</p>
       <p className="mt-1 text-xs text-gray-500">
         What things cost: a plan {COST.plan} credits · each picture {COST.picture} · a new pose {COST.pose} · voices{' '}
