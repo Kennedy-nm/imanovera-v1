@@ -1,4 +1,4 @@
-// 10b welcome page.tsx
+// 10d welcome page.tsx
 import Link from 'next/link';
 import {PLANS, PACKS, TRIAL_CREDITS, CREDITS_PER_SHORT_VIDEO} from '@/lib/pricing';
 
@@ -103,7 +103,7 @@ export default function Welcome() {
       </section>
 
       <footer className="border-t border-zinc-200 py-8 text-center text-sm text-zinc-500">
-        © {new Date().getFullYear()} Imanovera · Currently in private beta
+        © Imanovera · Currently in private beta
       </footer>
     </main>
   );
