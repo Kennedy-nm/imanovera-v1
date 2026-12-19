@@ -1,6 +1,34 @@
-// 7a characters id route.ts
+// 8b characters id route.ts
 import {NextResponse} from 'next/server';
+import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
+import {NARRATOR_VOICES} from '@/lib/style';
+
+const PatchInput = z.object({voice: z.enum(NARRATOR_VOICES)});
+
+// Changes the voice of a character.
+export async function PATCH(req: Request, {params}: {params: Promise<{id: string}>}) {
+  const parsed = PatchInput.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({error: 'Please choose a voice.'}, {status: 400});
+
+  const {id} = await params;
+  const supabase = await createClient();
+  const {data: auth} = await supabase.auth.getUser();
+  if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
+
+  const {data, error} = await supabase
+    .from('characters')
+    .update({voice: parsed.data.voice})
+    .eq('id', id)
+    .select('id')
+    .maybeSingle();
+  if (error) {
+    console.error(error);
+    return NextResponse.json({error: 'Could not change the voice.'}, {status: 500});
+  }
+  if (!data) return NextResponse.json({error: 'Character not found.'}, {status: 404});
+  return NextResponse.json({ok: true});
+}
 
 export async function DELETE(_req: Request, {params}: {params: Promise<{id: string}>}) {
   const {id} = await params;
