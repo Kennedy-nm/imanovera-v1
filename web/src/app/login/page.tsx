@@ -1,5 +1,6 @@
+// 10e login page.tsx
 'use client';
-import {useState, type FormEvent} from 'react';
+import {useEffect, useState, type FormEvent} from 'react';
 import {useRouter} from 'next/navigation';
 import {createClient} from '@/lib/supabase/client';
 
@@ -10,6 +11,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  // After the email link: "Your email is confirmed" (shown when the link could not sign them in directly).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('confirmed')) {
+      setNotice('Your email is confirmed. Please sign in.');
+    }
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -24,7 +33,7 @@ export default function LoginPage() {
         router.refresh();
       }
     } else {
-      const {data, error} = await supabase.auth.signUp({email, password});
+      const {data, error} = await supabase.auth.signUp({email, password, options: {emailRedirectTo: `${window.location.origin}/auth/callback`}});
       if (error) setMessage(error.message);
       else if (data.session) {
         router.push('/');
@@ -60,6 +69,7 @@ export default function LoginPage() {
           {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}
         </button>
       </form>
+      {notice && <p className="mt-3 text-green-700">{notice}</p>}
       {message && <p className="mt-3 text-red-600">{message}</p>}
       <button className="mt-4 text-blue-700 underline" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>
         {mode === 'in' ? 'New here? Create an account' : 'Already have an account? Sign in'}
