@@ -1,4 +1,4 @@
-// 9a teacher plan route.ts
+// 13a plan teacher route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -7,6 +7,7 @@ import {signPlan} from '@/lib/media';
 import {COST} from '@/lib/pricing';
 import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 import {MAX_CAST, NARRATOR_VOICES} from '@/lib/style';
+import {FORMATS, PORTRAIT_PLANNER_NOTE, parseFormat} from '@/lib/format';
 import type {CharacterLayer} from '@/remotion/plan';
 
 const anthropic = new Anthropic();
@@ -16,6 +17,7 @@ const Input = z.object({
   narratorVoice: z.enum(NARRATOR_VOICES).default('alloy'),
   idea: z.string().trim().min(10).max(1000),
   audience: z.string().trim().max(200).optional(),
+  format: z.enum(['landscape', 'portrait']).default('landscape'),
 });
 
 const Out = z.object({
@@ -114,6 +116,8 @@ export async function POST(req: Request) {
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
   const {characterIds, narratorVoice, idea, audience} = parsed.data;
+  const format = parseFormat(parsed.data.format);
+  const portrait = format === 'portrait';
 
   let chargeId: string | null = null;
   try {
@@ -149,7 +153,7 @@ export async function POST(req: Request) {
     const response = await anthropic.messages.create({
       model: 'claude-sonnet-5-5',
       max_tokens: 4000,
-      system: SYSTEM,
+      system: SYSTEM + (format === 'portrait' ? PORTRAIT_PLANNER_NOTE : ''),
       tools: [tool],
       messages: [
         {
@@ -190,8 +194,8 @@ export async function POST(req: Request) {
           pose: 'Standing relaxed (original look)',
           poseId: null,
           path: c.image_path as string,
-          x: wanted.length === 1 ? 0.5 : j === 0 ? 0.3 : 0.7,
-          scale: wanted.length === 1 ? 0.72 : 0.64,
+          x: portrait ? (wanted.length === 1 ? 0.5 : j === 0 ? 0.27 : 0.73) : wanted.length === 1 ? 0.5 : j === 0 ? 0.3 : 0.7,
+          scale: portrait ? (wanted.length === 1 ? 0.7 : 0.54) : wanted.length === 1 ? 0.72 : 0.64,
         };
 
         const reuse = sameText ?? (existing && existing.character_id === c.id ? existing : undefined);
@@ -221,8 +225,8 @@ export async function POST(req: Request) {
     const plan = {
       title: out.title,
       fps: 30,
-      width: 1280,
-      height: 720,
+      width: FORMATS[format].width,
+      height: FORMATS[format].height,
       starter: 'teacher' as const,
       narratorVoice,
       scenes,

@@ -1,4 +1,4 @@
-// 9a images route.ts
+// 13a images route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {signPaths} from '@/lib/media';
 import {FLAT_CARTOON_STYLE} from '@/lib/style';
+import {FORMATS, parseFormat} from '@/lib/format';
 import {COST} from '@/lib/pricing';
 import {notEnoughCredits, refundCredits, spendCredits, creditBalance} from '@/lib/credits';
 
@@ -17,15 +18,21 @@ const Input = z.object({
     .min(1)
     .max(12),
   backgroundOnly: z.boolean().optional(),
+  format: z.enum(['landscape', 'portrait']).optional(),
 });
 
-const STYLE =
+const SHAPE_WORDS = {
+  landscape: 'wide 16:9',
+  portrait: 'tall vertical 9:16 (portrait, for phones), with the subject in the middle and simple top and bottom',
+} as const;
+
+const styleFor = (format: 'landscape' | 'portrait') =>
   'Friendly flat-colour educational cartoon illustration, simple shapes, bright clear colours, ' +
-  'clean uncluttered composition, wide 16:9 scene, suitable for all ages. ' +
+  `clean uncluttered composition, ${SHAPE_WORDS[format]} scene, suitable for all ages. ` +
   'Do not include any text, letters, numbers or logos in the picture. Scene: ';
 
-const BACKGROUND_STYLE =
-  `${FLAT_CARTOON_STYLE} A wide 16:9 background scene with no people, no characters and no animals in it, ` +
+const backgroundStyleFor = (format: 'landscape' | 'portrait') =>
+  `${FLAT_CARTOON_STYLE} A ${SHAPE_WORDS[format]} background scene with no people, no characters and no animals in it, ` +
   'uncluttered, with open space in the middle for characters to be added later. Suitable for all ages. ' +
   'Do not include any text, letters, numbers or logos in the picture. Scene: ';
 
@@ -43,7 +50,8 @@ export async function POST(req: Request) {
   const user = auth.user;
   if (!user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
-  const prefix = parsed.data.backgroundOnly ? BACKGROUND_STYLE : STYLE;
+  const format = parseFormat(parsed.data.format);
+  const prefix = parsed.data.backgroundOnly ? backgroundStyleFor(format) : styleFor(format);
 
   const needed = parsed.data.scenes.length * COST.picture;
   const balance = await creditBalance(user.id);
@@ -61,7 +69,7 @@ export async function POST(req: Request) {
           const result = await openai.images.generate({
             model: 'gpt-image-2.5-flare',
             prompt: prefix + scene.visualIdea,
-            size: '1536x864',
+            size: FORMATS[format].imageSize as '1536x864',
             quality: 'low',
             output_format: 'jpeg',
             output_compression: 80,
@@ -79,8 +87,8 @@ export async function POST(req: Request) {
             kind: parsed.data.backgroundOnly ? 'background' : 'generated_image',
             storage_path: imagePath,
             mime_type: 'image/jpeg',
-            width: 1536,
-            height: 864,
+            width: format === 'portrait' ? 864 : 1536,
+            height: format === 'portrait' ? 1536 : 864,
             meta: {sceneId: scene.id, prompt: scene.visualIdea},
           });
           if (rowError) throw rowError;

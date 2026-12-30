@@ -1,10 +1,11 @@
-// 9a product plan route.ts
+// 13a plan product route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {signPlan} from '@/lib/media';
 import {COST} from '@/lib/pricing';
+import {FORMATS, parseFormat} from '@/lib/format';
 import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 
 const anthropic = new Anthropic();
@@ -13,6 +14,7 @@ const photoPath = z.string().regex(/^[0-9a-f-]{36}\/photos\/[0-9a-f-]{36}\.jpg$/
 const Input = z.object({
   description: z.string().trim().min(10).max(1000),
   photos: z.array(photoPath).min(1).max(6),
+  format: z.enum(['landscape', 'portrait']).default('landscape'),
 });
 
 const Out = z.object({
@@ -152,8 +154,8 @@ export async function POST(req: Request) {
     const plan = {
       title: out.title,
       fps: 30,
-      width: 1280,
-      height: 720,
+      width: FORMATS[parseFormat(parsed.data.format)].width,
+      height: FORMATS[parseFormat(parsed.data.format)].height,
       starter: 'business' as const,
       scenes,
     };

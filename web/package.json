@@ -6,12 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "lambda:site": "remotion lambda sites create src/remotion/index.ts --site-name=imanovera --env-file=.env.local"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",
     "@remotion/bundler": "4.0.547",
-    "@remotion/player": "^4.0.547",
+    "@remotion/lambda": "4.0.547",
+    "@remotion/player": "4.0.547",
     "@remotion/renderer": "4.0.547",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
@@ -20,10 +22,11 @@
     "openai": "^7.64.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "remotion": "^4.0.547",
+    "remotion": "4.0.547",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@remotion/cli": "4.0.547",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

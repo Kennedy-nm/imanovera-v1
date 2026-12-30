@@ -27,3 +27,8 @@
 - Turn Supabase "Confirm email" back on
 - Paystack: confirm USD and international cards, and recurring billing on international cards
 - Music licensing, terms of service, content rules, lawyer review (including made-for-kids rules)
+
+## Done: vertical video (Part 13)
+- Video shape choice (Widescreen 1280x720 or Vertical 720x1280) on the main page; planners, pictures, layout and export all follow it.
+- Safe zones for vertical: titles below the top 170px, captions above the bottom 260px.
+- Possible later: 1080x1920 export quality option, per-scene reframing, changing shape after a plan exists.

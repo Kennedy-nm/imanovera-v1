@@ -1,3 +1,4 @@
+// 12a Root.tsx
 import {Composition} from 'remotion';
 import {VideoFromPlan} from './VideoFromPlan';
 import {planDurationInFrames, type Plan} from './plan';
@@ -20,7 +21,7 @@ export const RemotionRoot = () => (
     fps={30}
     width={1280}
     height={720}
-    defaultProps={{plan: placeholder}}
+    defaultProps={{plan: placeholder, watermark: false}}
     calculateMetadata={({props}) => ({
       durationInFrames: planDurationInFrames(props.plan),
       fps: props.plan.fps,

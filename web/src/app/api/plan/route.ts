@@ -1,9 +1,10 @@
-// 9a plan route.ts
+// 13a plan route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {COST} from '@/lib/pricing';
+import {FORMATS, PORTRAIT_PLANNER_NOTE, parseFormat} from '@/lib/format';
 import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 
 const client = new Anthropic();
@@ -11,6 +12,7 @@ const client = new Anthropic();
 const Input = z.object({
   idea: z.string().min(10).max(1000),
   audience: z.string().max(100).default('general audience'),
+  format: z.enum(['landscape', 'portrait']).default('landscape'),
 });
 
 const PlanFromAI = z.object({
@@ -43,6 +45,7 @@ export async function POST(req: Request) {
     return NextResponse.json({error: 'Please describe your idea in 10 to 1000 characters.'}, {status: 400});
   }
   const {idea, audience} = parsed.data;
+  const format = parseFormat(parsed.data.format);
 
   const supabase = await createClient();
   const {data: auth} = await supabase.auth.getUser();
@@ -58,6 +61,7 @@ export async function POST(req: Request) {
       model: 'claude-sonnet-5-5',
       max_tokens: 3000,
       system:
+        (format === 'portrait' ? PORTRAIT_PLANNER_NOTE.trim() + ' ' : '') +
         'You plan short explainer videos for people who are not video experts. ' +
         'Always respond by calling the save_plan tool exactly once, and write nothing else. ' +
         'Create a clear, accurate, engaging plan of 5 to 8 scenes. Never invent statistics or facts. ' +
@@ -100,8 +104,8 @@ export async function POST(req: Request) {
     const plan = {
       title: ai.title,
       fps: 30,
-      width: 1280,
-      height: 720,
+      width: FORMATS[format].width,
+      height: FORMATS[format].height,
       scenes: ai.scenes.map((s, i) => ({
         id: `s${i + 1}`,
         ...s,

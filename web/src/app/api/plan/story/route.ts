@@ -1,4 +1,4 @@
-// 9a story plan route.ts
+// 13a plan story route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -8,6 +8,7 @@ import {COST} from '@/lib/pricing';
 import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 import {MAX_CAST, NARRATOR_VOICES} from '@/lib/style';
 import {SPEECH_STYLE_IDS} from '@/lib/style';
+import {FORMATS, PORTRAIT_PLANNER_NOTE, parseFormat} from '@/lib/format';
 import type {CharacterLayer, DialogueLine} from '@/remotion/plan';
 
 const anthropic = new Anthropic();
@@ -17,6 +18,7 @@ const Input = z.object({
   narratorVoice: z.enum(NARRATOR_VOICES).default('alloy'),
   idea: z.string().trim().min(10).max(1000),
   audience: z.string().trim().max(200).optional(),
+  format: z.enum(['landscape', 'portrait']).default('landscape'),
 });
 
 const Out = z.object({
@@ -59,6 +61,20 @@ const PALETTE: [string, string][] = [
   ['#2d1b4e', '#ffffff'],
   ['#0f3d3e', '#ffffff'],
 ];
+
+// Where characters stand in a tall video: narrower spacing and smaller, so they fit side by side.
+const PORTRAIT_POSITIONS: Record<number, [number, number][]> = {
+  1: [[0.5, 0.7]],
+  2: [
+    [0.27, 0.54],
+    [0.73, 0.54],
+  ],
+  3: [
+    [0.17, 0.36],
+    [0.5, 0.36],
+    [0.83, 0.36],
+  ],
+};
 
 // Where characters stand, depending on how many are on screen: [x, scale].
 const POSITIONS: Record<number, [number, number][]> = {
@@ -160,6 +176,8 @@ export async function POST(req: Request) {
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
 
   const {characterIds, narratorVoice, idea, audience} = parsed.data;
+  const format = parseFormat(parsed.data.format);
+  const portrait = format === 'portrait';
 
   let chargeId: string | null = null;
   try {
@@ -195,7 +213,7 @@ export async function POST(req: Request) {
     const response = await anthropic.messages.create({
       model: 'claude-sonnet-5-5',
       max_tokens: 6000,
-      system: SYSTEM,
+      system: SYSTEM + (portrait ? PORTRAIT_PLANNER_NOTE : ''),
       tools: [tool],
       messages: [
         {
@@ -233,7 +251,6 @@ export async function POST(req: Request) {
         if (c && !wanted.some((w) => w.characterId === c.id)) wanted.push({characterId: c.id as string});
       }
       const onScreen = wanted.slice(0, 3);
-      const spots = POSITIONS[onScreen.length] ?? [];
 
       const layers: CharacterLayer[] = onScreen.map((ch, j) => {
         const c = charMap.get(ch.characterId)!;
@@ -242,7 +259,7 @@ export async function POST(req: Request) {
         const sameText = poseList.find(
           (p) => p.character_id === c.id && newPose && (p.description || p.name).toLowerCase() === newPose.toLowerCase(),
         );
-        const [x, scale] = spots[j] ?? [0.5, 0.6];
+        const [x, scale] = (portrait ? PORTRAIT_POSITIONS : POSITIONS)[onScreen.length]?.[j] ?? [0.5, portrait ? 0.5 : 0.6];
 
         const base: CharacterLayer = {
           id: `s${i + 1}-c${j + 1}`,
@@ -298,8 +315,8 @@ export async function POST(req: Request) {
     const plan = {
       title: out.title,
       fps: 30,
-      width: 1280,
-      height: 720,
+      width: FORMATS[format].width,
+      height: FORMATS[format].height,
       starter: 'story' as const,
       narratorVoice,
       scenes,

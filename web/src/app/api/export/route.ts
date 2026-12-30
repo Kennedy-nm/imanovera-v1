@@ -1,8 +1,11 @@
-// 10a export route.ts
+// 13a export route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
 import {processQueue} from '@/lib/renderQueue';
+import {cloudRenderConfigured, shouldWatermark, startCloudRender} from '@/lib/cloudRender';
+import {createAdminClient} from '@/lib/supabase/admin';
+import {signPaths, signPlan} from '@/lib/media';
 import {collectPaths} from '@/lib/media';
 import {MUSIC_IDS} from '@/lib/music';
 import {COST} from '@/lib/pricing';
@@ -47,8 +50,8 @@ const Input = z.object({
   plan: z.object({
     title: z.string().max(200),
     fps: z.literal(30),
-    width: z.literal(1280),
-    height: z.literal(720),
+    width: z.union([z.literal(1280), z.literal(720)]),
+    height: z.union([z.literal(720), z.literal(1280)]),
     starter: z.enum(['explainer', 'business', 'teacher', 'story']).optional(),
     seriesId: z.string().uuid().optional(),
     music: z.object({trackId: z.enum(MUSIC_IDS), volume: z.number().min(0).max(1)}).optional(),
@@ -74,11 +77,16 @@ const Input = z.object({
   }),
 });
 
+function validShape(plan: {width: number; height: number}) {
+  return (plan.width === 1280 && plan.height === 720) || (plan.width === 720 && plan.height === 1280);
+}
+
 export async function POST(req: Request) {
-  // The hosted site cannot render video yet (cloud rendering comes later). Stop before anything is charged.
-  if (process.env.VERCEL) {
+  const cloud = cloudRenderConfigured();
+  // The hosted site cannot render on its own. Without the Amazon settings, stop before anything is charged.
+  if (!cloud && process.env.VERCEL) {
     return NextResponse.json(
-      {error: 'MP4 export is coming soon to the online version. You can still preview your video here.'},
+      {error: 'MP4 export is not switched on yet. You can still preview your video here.'},
       {status: 503},
     );
   }
@@ -88,6 +96,10 @@ export async function POST(req: Request) {
       {error: 'The video is not ready to export. Make sure every character and picture has been drawn.'},
       {status: 400},
     );
+  }
+
+  if (!validShape(parsed.data.plan)) {
+    return NextResponse.json({error: 'This video has an unsupported shape.'}, {status: 400});
   }
 
   const supabase = await createClient();
@@ -125,7 +137,40 @@ export async function POST(req: Request) {
     return NextResponse.json({error: 'Could not start the export. Please try again.'}, {status: 500});
   }
 
-  void processQueue();
+  if (!cloud) {
+    void processQueue();
+    return NextResponse.json({jobId: job.id});
+  }
+
+  // Cloud export: start the render on Amazon and remember its id.
+  const admin = createAdminClient();
+  try {
+    const plan = parsed.data.plan as Record<string, unknown>;
+    const wanted = collectPaths(plan);
+    const urls = await signPaths(admin, wanted, 7200);
+    if (wanted.some((p) => !urls.has(p))) throw new Error('missing media');
+    const signed = await signPlan(admin, plan, 7200);
+    const watermark = await shouldWatermark(user.id);
+    const {renderId, bucketName} = await startCloudRender(signed, watermark);
+    await admin
+      .from('render_jobs')
+      .update({
+        status: 'rendering',
+        progress: 1,
+        started_at: new Date().toISOString(),
+        lambda_render_id: renderId,
+        lambda_bucket: bucketName,
+      })
+      .eq('id', job.id);
+  } catch (e) {
+    console.error('Could not start cloud render', e);
+    await admin
+      .from('render_jobs')
+      .update({status: 'failed', error: 'Could not start the export. Please try again.', finished_at: new Date().toISOString()})
+      .eq('id', job.id);
+    await refundCredits(charge.id);
+    return NextResponse.json({error: 'Could not start the export. Your credits were returned. Please try again.'}, {status: 500});
+  }
   return NextResponse.json({jobId: job.id});
 }
 
@@ -133,7 +178,7 @@ export async function GET() {
   const supabase = await createClient();
   const {data: auth} = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({error: 'Please sign in.'}, {status: 401});
-  void processQueue();
+  if (!cloudRenderConfigured()) void processQueue();
 
   const {data} = await supabase
     .from('render_jobs')

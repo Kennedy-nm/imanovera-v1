@@ -1,4 +1,4 @@
-// 9a renderQueue.ts
+// 12a renderQueue.ts
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {spawn, type ChildProcess} from 'node:child_process';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -185,6 +185,7 @@ export async function processQueue() {
           finished_at: new Date().toISOString(),
         })
         .eq('status', 'rendering')
+        .is('lambda_render_id', null) // jobs rendering on Amazon are not interrupted by a restart
         .select('spend_id');
       for (const j of interrupted ?? []) await refundCredits(j.spend_id as string | null);
     }

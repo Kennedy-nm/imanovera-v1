@@ -1,4 +1,4 @@
-// 8d VideoFromPlan.tsx
+// 13a VideoFromPlan.tsx
 import {Fragment} from 'react';
 import {
   AbsoluteFill,
@@ -15,8 +15,6 @@ import {
 import {MUSIC_TRACKS} from '../lib/music';
 import {dialogueTimeline, planDurationInFrames, type CharacterLayer, type ImageLayer, type Plan, type Scene} from './plan';
 
-const FRAME_WIDTH = 1280;
-const FRAME_HEIGHT = 720;
 const TRANSITION_FRAMES = 24;
 
 // Each character in a scene gets its own colour, so you can see who is speaking.
@@ -29,7 +27,18 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
   captions,
 }) => {
   const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
+  const {fps, width, height} = useVideoConfig();
+  const portrait = height > width;
+  const photo0 = !!scene.layers?.some((l) => l.type === 'image' && !!(l as ImageLayer).url);
+  // Character size is measured against the short side, so it is the same in both shapes.
+  const unit = Math.min(width, height);
+  // Where things sit. In a tall video, titles and captions stay clear of the top and bottom edges,
+  // where TikTok, Shorts and Reels draw their own buttons and text.
+  const L = portrait
+    ? {titleTop: photo0 ? 190 : 170, titleSide: 50, titleSize: 56, capBottom: 260, capSide: 40, capSize: 36, chipSize: 30,
+       charBottom: 450, barBottom: 442, photoSide: 36, photoTop: 340, photoBottom: 480, fromX: 300}
+    : {titleTop: photo0 ? 28 : 36, titleSide: 60, titleSize: 52, capBottom: 30, capSide: 80, capSize: 28, chipSize: 24,
+       charBottom: 100, barBottom: 92, photoSide: 60, photoTop: 110, photoBottom: 150, fromX: 440};
 
   const photo = scene.layers?.find((l): l is ImageLayer => l.type === 'image' && !!l.url);
   const characters = (scene.layers ?? []).filter((l): l is CharacterLayer => l.type === 'character' && !!l.url);
@@ -45,7 +54,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
   const base = isFirst ? 0 : 4;
   const slide = isFirst
     ? 0
-    : interpolate(frame, [0, TRANSITION_FRAMES], [FRAME_WIDTH, 0], {
+    : interpolate(frame, [0, TRANSITION_FRAMES], [width, 0], {
         easing: Easing.out(Easing.cubic),
         extrapolateLeft: 'clamp',
         extrapolateRight: 'clamp',
@@ -53,7 +62,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
 
   // While the next scene slides in, this scene drifts left and dims a little.
   const outgoing = Math.max(0, frame - durationInFrames);
-  const drift = interpolate(outgoing, [0, TRANSITION_FRAMES], [0, -FRAME_WIDTH * 0.25], {
+  const drift = interpolate(outgoing, [0, TRANSITION_FRAMES], [0, -width * 0.25], {
     easing: Easing.out(Easing.cubic),
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
@@ -106,10 +115,10 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
         <div
           style={{
             position: 'absolute',
-            left: 60,
-            right: 60,
-            top: 110,
-            bottom: 150,
+            left: L.photoSide,
+            right: L.photoSide,
+            top: L.photoTop,
+            bottom: L.photoBottom,
             overflow: 'hidden',
             borderRadius: 16,
             backgroundColor: 'rgba(255,255,255,0.06)',
@@ -129,13 +138,13 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
           fps,
           config: {damping: 11, stiffness: 120, mass: 0.7},
         });
-        const fromX = c.x < 0.4 ? -440 : c.x > 0.6 ? 440 : 0;
+        const fromX = c.x < 0.4 ? -L.fromX : c.x > 0.6 ? L.fromX : 0;
         const fromY = fromX === 0 ? 280 : 0;
         const speaking = hasDialogue && speakingId !== null && speakingId === c.characterId;
         const quiet = hasDialogue && speakingId !== null && !speaking;
         const talk = speaking ? Math.abs(Math.sin(frame / 2.4)) : 0;
         const idle = Math.sin((frame + i * 11) / 9) * (speaking ? 2 : 5);
-        const size = FRAME_HEIGHT * c.scale;
+        const size = unit * c.scale;
         const scale = (1 + talk * 0.035) * (quiet ? 0.97 : 1);
         const color = SPEAKER_COLORS[i % SPEAKER_COLORS.length];
         return (
@@ -144,9 +153,9 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
             <div
               style={{
                 position: 'absolute',
-                left: c.x * FRAME_WIDTH - size * 0.28,
+                left: c.x * width - size * 0.28,
                 width: size * 0.56,
-                bottom: 92,
+                bottom: L.barBottom,
                 height: 14,
                 borderRadius: '50%',
                 backgroundColor: color,
@@ -162,8 +171,8 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
               width: size,
               height: size,
               objectFit: 'contain',
-              left: c.x * FRAME_WIDTH - size / 2,
-              bottom: 100,
+              left: c.x * width - size / 2,
+              bottom: L.charBottom,
               opacity: Math.min(1, enter * 2),
               transformOrigin: '50% 100%',
               transform: `translate(${(1 - enter) * fromX}px, ${(1 - enter) * fromY + idle - talk * 10}px) scale(${scale})`,
@@ -176,12 +185,12 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
       <div
         style={{
           position: 'absolute',
-          left: 60,
-          right: 60,
-          top: photo ? 28 : 36,
+          left: L.titleSide,
+          right: L.titleSide,
+          top: L.titleTop,
           textAlign: 'center',
           color: scene.textColor,
-          fontSize: 52,
+          fontSize: L.titleSize,
           fontWeight: 800,
           opacity: fade,
           transform: `translateY(${rise}px)`,
@@ -195,9 +204,9 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
         <div
           style={{
             position: 'absolute',
-            left: 80,
-            right: 80,
-            bottom: 30,
+            left: L.capSide,
+            right: L.capSide,
+            bottom: L.capBottom,
             display: 'flex',
             justifyContent: 'center',
           }}
@@ -205,7 +214,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
           <span
             style={{
               color: '#ffffff',
-              fontSize: 28,
+              fontSize: L.capSize,
               lineHeight: 1.3,
               textAlign: 'center',
               padding: '10px 20px',
@@ -221,7 +230,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
                   borderRadius: 10,
                   padding: '2px 12px',
                   marginRight: 12,
-                  fontSize: 24,
+                  fontSize: L.chipSize,
                 }}
               >
                 {speakerChip.name}
@@ -247,7 +256,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
   );
 };
 
-export const VideoFromPlan: React.FC<{plan: Plan}> = ({plan}) => {
+export const VideoFromPlan: React.FC<{plan: Plan; watermark?: boolean}> = ({plan, watermark}) => {
   const total = planDurationInFrames(plan);
   const track = plan.music ? MUSIC_TRACKS.find((t) => t.id === plan.music?.trackId) : undefined;
   const captions = plan.captions !== false;
@@ -284,6 +293,24 @@ export const VideoFromPlan: React.FC<{plan: Plan}> = ({plan}) => {
             })
           }
         />
+      )}
+      {watermark && (
+        <div
+          style={{
+            position: 'absolute',
+            ...(plan.height > plan.width
+              ? {left: 0, right: 0, textAlign: 'center' as const, top: Math.round(plan.height * 0.07)}
+              : {right: Math.round(plan.height * 0.03), bottom: Math.round(plan.height * 0.03)}),
+            color: '#ffffff',
+            opacity: 0.8,
+            fontFamily: 'Arial, Helvetica, sans-serif',
+            fontWeight: 700,
+            fontSize: Math.round(Math.min(plan.width, plan.height) * 0.045),
+            textShadow: '0 2px 6px rgba(0,0,0,0.7)',
+          }}
+        >
+          Made with Imanovera
+        </div>
       )}
     </AbsoluteFill>
   );

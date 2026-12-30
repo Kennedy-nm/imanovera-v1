@@ -1,7 +1,9 @@
-// 10b layout.tsx
+// 14a layout.tsx
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import {Suspense} from "react";
+import {AppNav} from "@/components/AppNav";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Imanovera: make videos with AI",
-  description: "Business adverts, lessons and children's stories from a few words. No experience needed.",
+  title: "Imanovera: AI marketing videos for your digital product",
+  description: "Turn your app, course, eBook or template into marketing videos and graphics with AI. No experience needed.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -24,7 +26,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <Suspense fallback={null}>
+          <AppNav />
+        </Suspense>
+        {children}
+      </body>
     </html>
   );
 }
