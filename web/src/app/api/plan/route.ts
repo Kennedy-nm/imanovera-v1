@@ -1,4 +1,4 @@
-// 13a plan route.ts
+// 17a plan route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -12,7 +12,7 @@ const client = new Anthropic();
 const Input = z.object({
   idea: z.string().min(10).max(1000),
   audience: z.string().max(100).default('general audience'),
-  format: z.enum(['landscape', 'portrait']).default('landscape'),
+  format: z.enum(['landscape', 'portrait', 'square']).default('landscape'),
 });
 
 const PlanFromAI = z.object({

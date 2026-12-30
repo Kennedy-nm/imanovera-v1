@@ -1,6 +1,6 @@
-// 14a studio page.tsx (the video studio, moved from /)
+// 17a studio page.tsx (the video studio, moved from /)
 'use client';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Player} from '@remotion/player';
 import {createClient} from '@/lib/supabase/client';
@@ -129,6 +129,26 @@ export default function Home() {
       }
     })();
   }, [refreshList, refreshCharacters]);
+
+  // 16a: a storyboard sent from the Scripts pages arrives as /studio?script=<id>. It becomes a saved video here.
+  const scriptLoaded = useRef(false);
+  useEffect(() => {
+    const scriptId = new URLSearchParams(window.location.search).get('script');
+    if (!scriptId || scriptLoaded.current) return;
+    scriptLoaded.current = true;
+    window.history.replaceState(null, '', '/studio');
+    void (async () => {
+      try {
+        const d = await callApi<{plan: Plan}>(`/api/scripts/${scriptId}/plan`);
+        setPlan(d.plan);
+        setFormat(formatOf(d.plan));
+        setVideoUrl('');
+        await saveEpisode(d.plan, null);
+      } catch (e) {
+        setError(message(e));
+      }
+    })();
+  }, []);
 
   // Check on the export every two seconds until it finishes.
   useEffect(() => {
@@ -687,7 +707,7 @@ export default function Home() {
 
       <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold">Video shape:</span>
-        {(['landscape', 'portrait'] as const).map((f) => (
+        {(['landscape', 'portrait', 'square'] as const).map((f) => (
           <button
             key={f}
             className={`rounded px-3 py-1.5 font-semibold ${format === f ? 'bg-blue-600 text-white' : 'border'}`}
@@ -888,7 +908,7 @@ export default function Home() {
             acknowledgeRemotionLicense
             style={{
               width: '100%',
-              maxWidth: plan.height > plan.width ? 340 : undefined,
+              maxWidth: plan.height > plan.width ? 340 : plan.height === plan.width ? 480 : undefined,
               marginTop: 16,
               marginLeft: 'auto',
               marginRight: 'auto',
@@ -956,6 +976,27 @@ export default function Home() {
               </select>
             </label>
             <label>
+              Video shape
+              <select
+                className="ml-2 rounded border p-1"
+                value={formatOf(plan)}
+                disabled={busy || exporting}
+                onChange={(e) => {
+                  const f = e.target.value as VideoFormat;
+                  const next: Plan = {...plan, width: FORMATS[f].width, height: FORMATS[f].height};
+                  setPlan(next);
+                  setFormat(f);
+                  void saveEpisode(next, episodeId);
+                }}
+              >
+                {(['landscape', 'portrait', 'square'] as const).map((f) => (
+                  <option key={f} value={f}>
+                    {FORMATS[f].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
               <input
                 type="checkbox"
                 className="mr-2"
@@ -996,6 +1037,26 @@ export default function Home() {
                         onChange={(e) => updateScene(s.id, {title: e.target.value})}
                         onBlur={() => void saveEpisode(plan, episodeId)}
                       />
+                      <label className="mt-1 block text-xs text-gray-500">
+                        Picture movement
+                        <select
+                          className="ml-2 rounded border p-1 text-sm text-gray-800"
+                          value={s.motion ?? ''}
+                          onChange={(e) => {
+                            const motion = (e.target.value || undefined) as Scene['motion'];
+                            const next: Plan = {...plan, scenes: plan.scenes.map((x) => (x.id === s.id ? {...x, motion} : x))};
+                            setPlan(next);
+                            void saveEpisode(next, episodeId);
+                          }}
+                        >
+                          <option value="">Gentle zoom (default)</option>
+                          <option value="none">Still</option>
+                          <option value="zoom-in">Zoom in</option>
+                          <option value="zoom-out">Zoom out</option>
+                          <option value="pan-left">Pan left</option>
+                          <option value="pan-right">Pan right</option>
+                        </select>
+                      </label>
                       {s.dialogue && s.dialogue.length > 0 ? (
                         s.dialogue.map((l) => (
                           <label key={l.id} className="mt-1 block text-xs text-gray-500">

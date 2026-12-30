@@ -1,4 +1,4 @@
-// 13a VideoFromPlan.tsx
+// 17a VideoFromPlan.tsx
 import {Fragment} from 'react';
 import {
   AbsoluteFill,
@@ -13,9 +13,35 @@ import {
   useVideoConfig,
 } from 'remotion';
 import {MUSIC_TRACKS} from '../lib/music';
-import {dialogueTimeline, planDurationInFrames, type CharacterLayer, type ImageLayer, type Plan, type Scene} from './plan';
+import {
+  dialogueTimeline,
+  planDurationInFrames,
+  type CharacterLayer,
+  type ImageLayer,
+  type Plan,
+  type Scene,
+  type SceneMotion,
+} from './plan';
 
 const TRANSITION_FRAMES = 24;
+
+// How a picture moves during its scene. t goes from 0 to 1. Without a choice, the old gentle zoom is used.
+function motionCss(m: SceneMotion | undefined, t: number, fallbackScale: number): string {
+  switch (m) {
+    case 'none':
+      return 'scale(1)';
+    case 'zoom-in':
+      return `scale(${1 + 0.15 * t})`;
+    case 'zoom-out':
+      return `scale(${1.15 - 0.15 * t})`;
+    case 'pan-left':
+      return `scale(1.12) translateX(${3 - 6 * t}%)`;
+    case 'pan-right':
+      return `scale(1.12) translateX(${-3 + 6 * t}%)`;
+    default:
+      return `scale(${fallbackScale})`;
+  }
+}
 
 // Each character in a scene gets its own colour, so you can see who is speaking.
 const SPEAKER_COLORS = ['#ffd166', '#6ee7b7', '#93c5fd'];
@@ -29,12 +55,16 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
   const frame = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
   const portrait = height > width;
+  const square = height === width;
   const photo0 = !!scene.layers?.some((l) => l.type === 'image' && !!(l as ImageLayer).url);
   // Character size is measured against the short side, so it is the same in both shapes.
   const unit = Math.min(width, height);
   // Where things sit. In a tall video, titles and captions stay clear of the top and bottom edges,
   // where TikTok, Shorts and Reels draw their own buttons and text.
-  const L = portrait
+  const L = square
+    ? {titleTop: photo0 ? 50 : 60, titleSide: 60, titleSize: 54, capBottom: 70, capSide: 60, capSize: 30, chipSize: 26,
+       charBottom: 130, barBottom: 122, photoSide: 60, photoTop: 150, photoBottom: 200, fromX: 360}
+    : portrait
     ? {titleTop: photo0 ? 190 : 170, titleSide: 50, titleSize: 56, capBottom: 260, capSide: 40, capSize: 36, chipSize: 30,
        charBottom: 450, barBottom: 442, photoSide: 36, photoTop: 340, photoBottom: 480, fromX: 300}
     : {titleTop: photo0 ? 28 : 36, titleSide: 60, titleSize: 52, capBottom: 30, capSide: 80, capSize: 28, chipSize: 24,
@@ -73,6 +103,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
   });
 
   const zoom = interpolate(frame, [0, Math.max(1, durationInFrames)], [1, photo ? 1.05 : 1.08]);
+  const progress = Math.min(1, frame / Math.max(1, durationInFrames));
   const fade = interpolate(frame, [base, base + 15], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
   const rise = interpolate(frame, [base, base + 15], [24, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
 
@@ -103,7 +134,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
                 width: '100%',
                 height: '100%',
                 objectFit: 'cover',
-                transform: `scale(${characters.length > 0 ? 1 + (zoom - 1) / 2 : zoom})`,
+                transform: motionCss(scene.motion, progress, characters.length > 0 ? 1 + (zoom - 1) / 2 : zoom),
               }}
             />
           </AbsoluteFill>
@@ -126,7 +157,7 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
         >
           <Img
             src={photo.url}
-            style={{width: '100%', height: '100%', objectFit: photo.fit, transform: `scale(${zoom})`}}
+            style={{width: '100%', height: '100%', objectFit: photo.fit, transform: motionCss(scene.motion, progress, zoom)}}
           />
         </div>
       )}

@@ -1,4 +1,4 @@
-// 13a plan product route.ts
+// 17a plan product route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -14,7 +14,7 @@ const photoPath = z.string().regex(/^[0-9a-f-]{36}\/photos\/[0-9a-f-]{36}\.jpg$/
 const Input = z.object({
   description: z.string().trim().min(10).max(1000),
   photos: z.array(photoPath).min(1).max(6),
-  format: z.enum(['landscape', 'portrait']).default('landscape'),
+  format: z.enum(['landscape', 'portrait', 'square']).default('landscape'),
 });
 
 const Out = z.object({

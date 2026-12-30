@@ -1,4 +1,4 @@
-// 15a pricing.ts
+// 16a pricing.ts
 // All prices and credit amounts live here. These are first guesses: change them after the beta, when you know your real costs.
 
 // What each action costs, in credits.
@@ -15,6 +15,9 @@ export const COST = {
   assistantMessage: 1, // one question to the AI Marketing Assistant
   recommendations: 3, // a fresh list of recommended marketing videos
   strategy: 4, // a marketing strategy for one product
+  script: 3, // writing a marketing script
+  scriptRevise: 1, // rewriting a script or one part of it
+  storyboard: 2, // turning an approved script into scenes
 } as const;
 
 export const voiceLinesCost = (lines: number) => Math.ceil(lines / COST.voiceLinesPerCredit);

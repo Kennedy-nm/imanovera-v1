@@ -1,4 +1,4 @@
-// 15a assistant page.tsx
+// 16a assistant page.tsx
 'use client';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {COST} from '@/lib/pricing';
@@ -281,8 +281,8 @@ export default function AssistantPage() {
                       Save
                     </button>
                   )}
-                  <a href="/studio" className="rounded bg-gray-900 px-3 py-1 text-white">
-                    Make it in the Content Studio
+                  <a href={`/scripts?product=${productId}&rec=${r.id}`} className="rounded bg-gray-900 px-3 py-1 text-white">
+                    Write the script
                   </a>
                   <button onClick={() => void mark(r.id, 'dismissed')} className="text-gray-500 underline">
                     Not for me

@@ -1,4 +1,4 @@
-// 13a export route.ts
+// 17a export route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
@@ -50,8 +50,8 @@ const Input = z.object({
   plan: z.object({
     title: z.string().max(200),
     fps: z.literal(30),
-    width: z.union([z.literal(1280), z.literal(720)]),
-    height: z.union([z.literal(720), z.literal(1280)]),
+    width: z.union([z.literal(1280), z.literal(720), z.literal(1080)]),
+    height: z.union([z.literal(720), z.literal(1280), z.literal(1080)]),
     starter: z.enum(['explainer', 'business', 'teacher', 'story']).optional(),
     seriesId: z.string().uuid().optional(),
     music: z.object({trackId: z.enum(MUSIC_IDS), volume: z.number().min(0).max(1)}).optional(),
@@ -64,6 +64,7 @@ const Input = z.object({
           narration: z.string().max(600),
           durationSec: z.number().min(1).max(120),
           visualIdea: z.string().max(400),
+          motion: z.enum(['none', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right']).optional(),
           background: hex,
           textColor: hex,
           audioPath: mediaPath.optional(),
@@ -78,7 +79,11 @@ const Input = z.object({
 });
 
 function validShape(plan: {width: number; height: number}) {
-  return (plan.width === 1280 && plan.height === 720) || (plan.width === 720 && plan.height === 1280);
+  return (
+    (plan.width === 1280 && plan.height === 720) ||
+    (plan.width === 720 && plan.height === 1280) ||
+    (plan.width === 1080 && plan.height === 1080)
+  );
 }
 
 export async function POST(req: Request) {

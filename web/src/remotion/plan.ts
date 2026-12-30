@@ -1,4 +1,4 @@
-// 8d plan.ts
+// 17a plan.ts
 export type ImageLayer = {
   id: string;
   type: 'image';
@@ -47,12 +47,16 @@ export type DialogueLine = {
   audioUrl?: string;
 };
 
+export type SceneMotion = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
+
 export type Scene = {
   id: string;
   title: string;
   narration: string;
   durationSec: number;
   visualIdea: string;
+  // How the picture moves. Missing means the gentle default zoom.
+  motion?: SceneMotion;
   background: string;
   textColor: string;
   // Saved in the database:

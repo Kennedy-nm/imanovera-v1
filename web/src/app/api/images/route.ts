@@ -1,4 +1,4 @@
-// 13a images route.ts
+// 17a images route.ts
 import OpenAI from 'openai';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -18,20 +18,21 @@ const Input = z.object({
     .min(1)
     .max(12),
   backgroundOnly: z.boolean().optional(),
-  format: z.enum(['landscape', 'portrait']).optional(),
+  format: z.enum(['landscape', 'portrait', 'square']).optional(),
 });
 
 const SHAPE_WORDS = {
   landscape: 'wide 16:9',
   portrait: 'tall vertical 9:16 (portrait, for phones), with the subject in the middle and simple top and bottom',
+  square: 'square 1:1',
 } as const;
 
-const styleFor = (format: 'landscape' | 'portrait') =>
+const styleFor = (format: 'landscape' | 'portrait' | 'square') =>
   'Friendly flat-colour educational cartoon illustration, simple shapes, bright clear colours, ' +
   `clean uncluttered composition, ${SHAPE_WORDS[format]} scene, suitable for all ages. ` +
   'Do not include any text, letters, numbers or logos in the picture. Scene: ';
 
-const backgroundStyleFor = (format: 'landscape' | 'portrait') =>
+const backgroundStyleFor = (format: 'landscape' | 'portrait' | 'square') =>
   `${FLAT_CARTOON_STYLE} A ${SHAPE_WORDS[format]} background scene with no people, no characters and no animals in it, ` +
   'uncluttered, with open space in the middle for characters to be added later. Suitable for all ages. ' +
   'Do not include any text, letters, numbers or logos in the picture. Scene: ';
@@ -87,8 +88,8 @@ export async function POST(req: Request) {
             kind: parsed.data.backgroundOnly ? 'background' : 'generated_image',
             storage_path: imagePath,
             mime_type: 'image/jpeg',
-            width: format === 'portrait' ? 864 : 1536,
-            height: format === 'portrait' ? 1536 : 864,
+            width: format === 'portrait' ? 864 : format === 'square' ? 1024 : 1536,
+            height: format === 'portrait' ? 1536 : format === 'square' ? 1024 : 864,
             meta: {sceneId: scene.id, prompt: scene.visualIdea},
           });
           if (rowError) throw rowError;

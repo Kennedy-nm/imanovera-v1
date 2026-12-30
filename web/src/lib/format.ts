@@ -1,6 +1,6 @@
-// 13a format.ts
+// 17a format.ts
 // The two video shapes the app can make.
-export type VideoFormat = 'landscape' | 'portrait';
+export type VideoFormat = 'landscape' | 'portrait' | 'square';
 
 export const FORMATS: Record<
   VideoFormat,
@@ -13,6 +13,13 @@ export const FORMATS: Record<
     hint: 'YouTube, websites, classrooms',
     imageSize: '1536x864',
   },
+  square: {
+    width: 1080,
+    height: 1080,
+    label: 'Square',
+    hint: 'Instagram and Facebook feed, LinkedIn',
+    imageSize: '1024x1024',
+  },
   portrait: {
     width: 720,
     height: 1280,
@@ -23,11 +30,11 @@ export const FORMATS: Record<
 };
 
 export function parseFormat(value: unknown): VideoFormat {
-  return value === 'portrait' ? 'portrait' : 'landscape';
+  return value === 'portrait' ? 'portrait' : value === 'square' ? 'square' : 'landscape';
 }
 
 export const formatOf = (plan: {width: number; height: number}): VideoFormat =>
-  plan.height > plan.width ? 'portrait' : 'landscape';
+  plan.height > plan.width ? 'portrait' : plan.height === plan.width ? 'square' : 'landscape';
 
 // Extra guidance for the planners when the video is tall.
 export const PORTRAIT_PLANNER_NOTE =

@@ -1,4 +1,4 @@
-// 13a plan story route.ts
+// 17a plan story route.ts
 import Anthropic from '@anthropic-ai/sdk';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
@@ -18,7 +18,7 @@ const Input = z.object({
   narratorVoice: z.enum(NARRATOR_VOICES).default('alloy'),
   idea: z.string().trim().min(10).max(1000),
   audience: z.string().trim().max(200).optional(),
-  format: z.enum(['landscape', 'portrait']).default('landscape'),
+  format: z.enum(['landscape', 'portrait', 'square']).default('landscape'),
 });
 
 const Out = z.object({

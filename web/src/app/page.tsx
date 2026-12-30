@@ -1,4 +1,4 @@
-// 15a dashboard page.tsx
+// 16a dashboard page.tsx
 'use client';
 import {useEffect, useState} from 'react';
 import {CATEGORIES} from '@/lib/products';
@@ -82,6 +82,10 @@ export default function Dashboard() {
           <a href="/studio" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
             <div className="font-semibold">Content Studio</div>
             <p className="mt-1 text-sm text-gray-600">Product videos, explainers, lessons and stories, in widescreen or vertical.</p>
+          </a>
+          <a href="/scripts" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
+            <div className="font-semibold">Scripts and storyboards</div>
+            <p className="mt-1 text-sm text-gray-600">Let the AI write your video script, then edit, approve and turn it into scenes.</p>
           </a>
           <a href="/billing" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
             <div className="font-semibold">Billing and credits</div>
