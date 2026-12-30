@@ -1,4 +1,4 @@
-// 10c media.ts
+// 19a media.ts
 // 8a media.ts
 import type {SupabaseClient} from '@supabase/supabase-js';
 
@@ -28,12 +28,23 @@ export function collectPaths(plan: Obj): string[] {
   return [...paths];
 }
 
+// Screen recordings live in their own bucket; their paths look like <user id>/recordings/<id>.mp4.
+const RECORDINGS_BUCKET = 'recordings';
+const isRecording = (p: string) => /^[^/]+\/recordings\//.test(p);
+
 export async function signPaths(supabase: SupabaseClient, paths: string[], expiresIn = 3600) {
   const urls = new Map<string, string>();
   if (paths.length === 0) return urls;
-  const {data} = await supabase.storage.from(BUCKET).createSignedUrls(paths, expiresIn);
-  for (const item of data ?? []) {
-    if (item.path && !item.error && item.signedUrl) urls.set(item.path, item.signedUrl);
+  const groups: [string, string[]][] = [
+    [BUCKET, paths.filter((p) => !isRecording(p))],
+    [RECORDINGS_BUCKET, paths.filter(isRecording)],
+  ];
+  for (const [bucket, list] of groups) {
+    if (list.length === 0) continue;
+    const {data} = await supabase.storage.from(bucket).createSignedUrls(list, expiresIn);
+    for (const item of data ?? []) {
+      if (item.path && !item.error && item.signedUrl) urls.set(item.path, item.signedUrl);
+    }
   }
   return urls;
 }

@@ -1,10 +1,11 @@
-// 17a VideoFromPlan.tsx
+// 19a VideoFromPlan.tsx
 import {Fragment} from 'react';
 import {
   AbsoluteFill,
   Easing,
   Html5Audio,
   Img,
+  OffthreadVideo,
   Sequence,
   interpolate,
   spring,
@@ -73,6 +74,25 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
   const photo = scene.layers?.find((l): l is ImageLayer => l.type === 'image' && !!l.url);
   const characters = (scene.layers ?? []).filter((l): l is CharacterLayer => l.type === 'character' && !!l.url);
   const fullPicture = !photo && scene.imageUrl ? scene.imageUrl : null;
+
+  // A walkthrough step can show a screenshot or a part of a screen recording. A recording that is shorter than
+  // its scene plays a little slower (never below half speed) so it does not stop early.
+  const clip = photo?.video;
+  const clipFrames = clip ? Math.max(1, Math.round((clip.endSec - clip.startSec) * fps)) : 0;
+  const clipRate = clip ? Math.max(0.5, Math.min(1, clipFrames / Math.max(1, durationInFrames))) : 1;
+  const mediaEl = (src: string, style: React.CSSProperties) =>
+    clip ? (
+      <OffthreadVideo
+        src={src}
+        muted
+        trimBefore={Math.round(clip.startSec * fps)}
+        trimAfter={Math.round(clip.endSec * fps)}
+        playbackRate={clipRate}
+        style={style}
+      />
+    ) : (
+      <Img src={src} style={style} />
+    );
 
   const timeline = dialogueTimeline(scene.dialogue, fps);
   const hasDialogue = timeline.length > 0;
@@ -155,10 +175,102 @@ const SceneView: React.FC<{scene: Scene; durationInFrames: number; isFirst: bool
             backgroundColor: 'rgba(255,255,255,0.06)',
           }}
         >
-          <Img
-            src={photo.url}
-            style={{width: '100%', height: '100%', objectFit: photo.fit, transform: motionCss(scene.motion, progress, zoom)}}
-          />
+          {photo.focus && photo.aspect ? (
+            (() => {
+              // Walkthrough step: zoom towards the part of the screenshot being explained and draw a box around it.
+              const cW = width - 2 * L.photoSide;
+              const cH = height - L.photoTop - L.photoBottom;
+              const shown = photo.aspect > cW / cH ? {w: cW, h: cW / photo.aspect} : {w: cH * photo.aspect, h: cH};
+              const offX = (cW - shown.w) / 2;
+              const offY = (cH - shown.h) / 2;
+              const fx = offX + photo.focus.x * shown.w;
+              const fy = offY + photo.focus.y * shown.h;
+              const fw = Math.max(8, photo.focus.w * shown.w);
+              const fh = Math.max(8, photo.focus.h * shown.h);
+              const cx = fx + fw / 2;
+              const cy = fy + fh / 2;
+              const target = Math.min(2.4, Math.max(1, 0.7 * Math.min(cW / fw, cH / fh)));
+              const e = interpolate(frame, [base + 14, base + 50], [0, 1], {
+                easing: Easing.inOut(Easing.cubic),
+                extrapolateLeft: 'clamp',
+                extrapolateRight: 'clamp',
+              });
+              const k = 1 + (target - 1) * e;
+              const boxOpacity = interpolate(frame, [base + 6, base + 22], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+              const chipY = fy > 56 ? fy - 52 / k : fy + fh + 10 / k;
+              return (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    transformOrigin: `${cx}px ${cy}px`,
+                    transform: `translate(${(cW / 2 - cx) * e}px, ${(cH / 2 - cy) * e}px) scale(${k})`,
+                  }}
+                >
+                  {mediaEl(photo.url, {width: '100%', height: '100%', objectFit: 'contain'})}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: fx,
+                      top: fy,
+                      width: fw,
+                      height: fh,
+                      border: `${4 / k}px solid #ffd166`,
+                      borderRadius: 10 / k,
+                      boxShadow: '0 0 0 9999px rgba(0,0,0,0.38)',
+                      opacity: boxOpacity,
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                  {(photo.focus.label || scene.step) && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: fx,
+                        top: chipY,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8 / k,
+                        opacity: boxOpacity,
+                        fontSize: 26 / k,
+                        fontWeight: 800,
+                        color: '#111111',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {scene.step && (
+                        <span
+                          style={{
+                            backgroundColor: '#ffd166',
+                            borderRadius: '50%',
+                            width: 42 / k,
+                            height: 42 / k,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {scene.step}
+                        </span>
+                      )}
+                      {photo.focus.label && (
+                        <span style={{backgroundColor: '#ffd166', borderRadius: 10 / k, padding: `${4 / k}px ${14 / k}px`}}>
+                          {photo.focus.label}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          ) : (
+            mediaEl(photo.url, {
+              width: '100%',
+              height: '100%',
+              objectFit: photo.fit,
+              transform: clip ? 'none' : motionCss(scene.motion, progress, zoom),
+            })
+          )}
         </div>
       )}
 

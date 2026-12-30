@@ -1,4 +1,4 @@
-// 17a studio page.tsx (the video studio, moved from /)
+// 19a studio page.tsx (the video studio, moved from /)
 'use client';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
@@ -133,13 +133,15 @@ export default function Home() {
   // 16a: a storyboard sent from the Scripts pages arrives as /studio?script=<id>. It becomes a saved video here.
   const scriptLoaded = useRef(false);
   useEffect(() => {
-    const scriptId = new URLSearchParams(window.location.search).get('script');
-    if (!scriptId || scriptLoaded.current) return;
+    const q = new URLSearchParams(window.location.search);
+    const scriptId = q.get('script');
+    const walkId = q.get('walkthrough');
+    if ((!scriptId && !walkId) || scriptLoaded.current) return;
     scriptLoaded.current = true;
     window.history.replaceState(null, '', '/studio');
     void (async () => {
       try {
-        const d = await callApi<{plan: Plan}>(`/api/scripts/${scriptId}/plan`);
+        const d = await callApi<{plan: Plan}>(scriptId ? `/api/scripts/${scriptId}/plan` : `/api/walkthroughs/${walkId}/plan`);
         setPlan(d.plan);
         setFormat(formatOf(d.plan));
         setVideoUrl('');
@@ -1019,9 +1021,13 @@ export default function Home() {
               return (
                 <li key={s.id} className="rounded border p-4">
                   <div className="flex gap-3">
-                    {photoUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={photoUrl} alt="" className="h-20 w-28 flex-none rounded object-cover" />
+                    {photoUrl && photo?.type === 'image' && photo.video ? (
+                      <video src={`${photoUrl}#t=${photo.video.startSec}`} muted preload="metadata" className="h-20 w-28 flex-none rounded object-cover" />
+                    ) : (
+                      photoUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={photoUrl} alt="" className="h-20 w-28 flex-none rounded object-cover" />
+                      )
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold">

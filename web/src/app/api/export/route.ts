@@ -1,4 +1,4 @@
-// 17a export route.ts
+// 19a export route.ts
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createClient} from '@/lib/supabase/server';
@@ -11,7 +11,13 @@ import {MUSIC_IDS} from '@/lib/music';
 import {COST} from '@/lib/pricing';
 import {notEnoughCredits, refundCredits, spendCredits} from '@/lib/credits';
 
-const mediaPath = z.string().regex(/^[0-9a-f-]{36}\/(audio|images|photos)\/[0-9a-f-]{36}\.(mp3|jpg)$/);
+const mediaPath = z.union([
+  z.string().regex(/^[0-9a-f-]{36}\/(audio|images|photos)\/[0-9a-f-]{36}\.(mp3|jpg)$/),
+  // Screenshots that belong to a product (walkthroughs).
+  z.string().regex(/^[0-9a-f-]{36}\/products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(png|jpg|webp)$/),
+  // Screen recordings (walkthroughs).
+  z.string().regex(/^[0-9a-f-]{36}\/recordings\/[0-9a-f-]{36}\.(mp4|mov|webm)$/),
+]);
 const characterPath = z.string().regex(/^[0-9a-f-]{36}\/(characters|poses)\/[0-9a-f-]{36}\.png$/);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
@@ -20,6 +26,17 @@ const imageLayer = z.object({
   type: z.literal('image'),
   fit: z.enum(['contain', 'cover']),
   path: mediaPath,
+  aspect: z.number().min(0.1).max(10).optional(),
+  video: z.object({startSec: z.number().min(0).max(7200), endSec: z.number().min(0).max(7200)}).optional(),
+  focus: z
+    .object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      w: z.number().min(0.02).max(1),
+      h: z.number().min(0.02).max(1),
+      label: z.string().max(60).optional(),
+    })
+    .optional(),
 });
 
 const characterLayer = z.object({
@@ -64,6 +81,7 @@ const Input = z.object({
           narration: z.string().max(600),
           durationSec: z.number().min(1).max(120),
           visualIdea: z.string().max(400),
+          step: z.number().int().min(1).max(99).optional(),
           motion: z.enum(['none', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right']).optional(),
           background: hex,
           textColor: hex,

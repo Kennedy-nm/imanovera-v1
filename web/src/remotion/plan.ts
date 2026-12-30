@@ -1,8 +1,15 @@
-// 17a plan.ts
+// 19a plan.ts
+export type Focus = {x: number; y: number; w: number; h: number; label?: string};
+
 export type ImageLayer = {
   id: string;
   type: 'image';
   fit: 'contain' | 'cover';
+  // Walkthroughs: the part of the picture to point at (0 to 1 of the picture's width and height) and the picture's width / height.
+  focus?: Focus;
+  aspect?: number;
+  // Screen recordings: when set, `path` is a video and only this part of it is shown.
+  video?: {startSec: number; endSec: number};
   // Saved in the database:
   path: string;
   // Temporary signed link, never saved:
@@ -55,6 +62,8 @@ export type Scene = {
   narration: string;
   durationSec: number;
   visualIdea: string;
+  // Walkthroughs: the step number shown on the screen.
+  step?: number;
   // How the picture moves. Missing means the gentle default zoom.
   motion?: SceneMotion;
   background: string;

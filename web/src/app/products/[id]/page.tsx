@@ -1,4 +1,4 @@
-// 15a product detail page.tsx
+// 18a product detail page.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
 import {useParams, useRouter} from 'next/navigation';
@@ -208,6 +208,9 @@ export default function ProductPage() {
       <h1 className="mt-2 text-2xl font-bold">{form.name || 'Product'}</h1>
       <a href={`/assistant?product=${id}`} className="mt-1 inline-block text-sm text-blue-700 underline">
         Ask the AI Marketing Assistant about this product
+      </a>
+      <a href={`/walkthroughs?product=${id}`} className="ml-4 mt-1 inline-block text-sm text-blue-700 underline">
+        Make a walkthrough video from screenshots
       </a>
       {error && <p className="mt-3 rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {note && <p className="mt-3 rounded bg-green-50 p-3 text-sm text-green-800">{note}</p>}
