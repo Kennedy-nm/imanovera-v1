@@ -1,4 +1,4 @@
-// 20a pricing.ts
+// 21a pricing.ts
 // All prices and credit amounts live here. These are first guesses: change them after the beta, when you know your real costs.
 
 // What each action costs, in credits.
@@ -23,6 +23,7 @@ export const COST = {
   recordingBase: 4, // the AI watches sample pictures from a screen recording and suggests steps
   recordingPerThreeFrames: 1, // plus this for every 3 sample pictures
   graphic: 2, // the AI writes the words and chooses the design of a marketing graphic
+  social: 2, // the AI writes titles, descriptions and hashtags for several platforms at once
   graphicBackground: 3, // an AI-drawn background picture for a graphic
 } as const;
 
