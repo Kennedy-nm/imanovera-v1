@@ -1,4 +1,4 @@
-// 21a product detail page.tsx
+// 22a product detail page.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
 import {useParams, useRouter} from 'next/navigation';
@@ -217,6 +217,9 @@ export default function ProductPage() {
       </a>
       <a href={`/social?product=${id}`} className="ml-4 mt-1 inline-block text-sm text-blue-700 underline">
         Write social media posts
+      </a>
+      <a href={`/campaigns?product=${id}`} className="ml-4 mt-1 inline-block text-sm text-blue-700 underline">
+        Plan a campaign
       </a>
       {error && <p className="mt-3 rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {note && <p className="mt-3 rounded bg-green-50 p-3 text-sm text-green-800">{note}</p>}

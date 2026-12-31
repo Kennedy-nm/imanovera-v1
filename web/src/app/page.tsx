@@ -1,4 +1,4 @@
-// 21a dashboard page.tsx
+// 22a dashboard page.tsx
 'use client';
 import {useEffect, useState} from 'react';
 import {CATEGORIES} from '@/lib/products';
@@ -98,6 +98,10 @@ export default function Dashboard() {
           <a href="/social" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
             <div className="font-semibold">Social media posts</div>
             <p className="mt-1 text-sm text-gray-600">Titles, descriptions and hashtags for each platform, with a download pack.</p>
+          </a>
+          <a href="/campaigns" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
+            <div className="font-semibold">Marketing campaigns</div>
+            <p className="mt-1 text-sm text-gray-600">Plan a content calendar and tick off what you have made and posted.</p>
           </a>
           <a href="/billing" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
             <div className="font-semibold">Billing and credits</div>
