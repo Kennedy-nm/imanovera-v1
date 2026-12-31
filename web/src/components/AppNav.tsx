@@ -1,17 +1,17 @@
-// 18a AppNav.tsx
+// 20a AppNav.tsx
 'use client';
 import {useCallback, useEffect, useState} from 'react';
 import {usePathname, useRouter} from 'next/navigation';
 import {createClient} from '@/lib/supabase/client';
 
 // Pages that belong to the signed-in app. The welcome, login, terms and privacy pages do not show the menu.
-const APP_PATHS = ['/', '/products', '/assistant', '/scripts', '/walkthroughs', '/studio', '/billing', '/characters', '/series'];
+const APP_PATHS = ['/', '/products', '/assistant', '/scripts', '/walkthroughs', '/graphics', '/studio', '/billing', '/characters', '/series'];
 
 const ITEMS: {label: string; href?: string; match: (p: string) => boolean}[] = [
   {label: 'Dashboard', href: '/', match: (p) => p === '/'},
   {label: 'My Products', href: '/products', match: (p) => p.startsWith('/products')},
   {label: 'AI Marketing Assistant', href: '/assistant', match: (p) => p.startsWith('/assistant')},
-  {label: 'Content Studio', href: '/studio', match: (p) => p.startsWith('/studio') || p.startsWith('/scripts') || p.startsWith('/walkthroughs') || p.startsWith('/characters') || p.startsWith('/series')},
+  {label: 'Content Studio', href: '/studio', match: (p) => p.startsWith('/studio') || p.startsWith('/scripts') || p.startsWith('/walkthroughs') || p.startsWith('/graphics') || p.startsWith('/characters') || p.startsWith('/series')},
   {label: 'Marketing Campaigns', match: () => false},
   {label: 'My Marketing Assets', match: () => false},
   {label: 'Billing and Credits', href: '/billing', match: (p) => p.startsWith('/billing')},

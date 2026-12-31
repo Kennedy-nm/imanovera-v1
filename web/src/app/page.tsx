@@ -1,4 +1,4 @@
-// 18a dashboard page.tsx
+// 20a dashboard page.tsx
 'use client';
 import {useEffect, useState} from 'react';
 import {CATEGORIES} from '@/lib/products';
@@ -90,6 +90,10 @@ export default function Dashboard() {
           <a href="/walkthroughs" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
             <div className="font-semibold">Product walkthroughs</div>
             <p className="mt-1 text-sm text-gray-600">Turn screenshots of your software into a step-by-step demo video with highlights and narration.</p>
+          </a>
+          <a href="/graphics" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
+            <div className="font-semibold">Marketing graphics</div>
+            <p className="mt-1 text-sm text-gray-600">YouTube thumbnails, social posts, banners and posters with your brand and words.</p>
           </a>
           <a href="/billing" className="rounded-lg border border-gray-200 p-4 hover:border-gray-400">
             <div className="font-semibold">Billing and credits</div>
