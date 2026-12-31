@@ -1,6 +1,6 @@
 // 22a product detail page.tsx
 'use client';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useState, Suspense} from 'react';
 import {useParams, useRouter} from 'next/navigation';
 import {CATEGORIES, type AnalysisT, type ProductRow} from '@/lib/products';
 import {COST} from '@/lib/pricing';
@@ -41,7 +41,7 @@ function toForm(p: ProductRow): Form {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.');
 
-export default function ProductPage() {
+function ProductPageInner() {
   const {id} = useParams<{id: string}>();
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
@@ -415,5 +415,14 @@ export default function ProductPage() {
         Delete this product
       </button>
     </main>
+  );
+}
+
+// SuspenseWrap: Next needs a Suspense around pages that read the address (useParams).
+export default function ProductPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-3xl px-4 py-8 text-sm text-gray-600">Loading…</main>}>
+      <ProductPageInner />
+    </Suspense>
   );
 }

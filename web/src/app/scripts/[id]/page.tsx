@@ -1,6 +1,6 @@
 // 17a script editor page.tsx
 'use client';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useState, Suspense} from 'react';
 import {useParams, useRouter} from 'next/navigation';
 import {COST} from '@/lib/pricing';
 import type {ScriptRow, SectionT, StorySceneT} from '@/lib/scripts';
@@ -20,7 +20,7 @@ async function api<T>(url: string, method: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-export default function ScriptPage() {
+function ScriptPageInner() {
   const {id} = useParams<{id: string}>();
   const router = useRouter();
   const [script, setScript] = useState<ScriptRow | null>(null);
@@ -266,5 +266,14 @@ export default function ScriptPage() {
 
       <button onClick={() => void remove()} disabled={busy !== ''} className="mt-8 text-sm text-red-700 underline">Delete this script</button>
     </main>
+  );
+}
+
+// SuspenseWrap: Next needs a Suspense around pages that read the address (useParams).
+export default function ScriptPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-3xl px-4 py-8 text-sm text-gray-600">Loading…</main>}>
+      <ScriptPageInner />
+    </Suspense>
   );
 }

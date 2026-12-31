@@ -1,6 +1,6 @@
 // 20a graphic editor page.tsx
 'use client';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState, Suspense} from 'react';
 import {useParams, useRouter} from 'next/navigation';
 import {COST} from '@/lib/pricing';
 import {readableOn} from '@/lib/scripts';
@@ -32,7 +32,7 @@ function Slider({label, value, min, max, step, onChange}: {label: string; value:
   );
 }
 
-export default function GraphicPage() {
+function GraphicPageInner() {
   const {id} = useParams<{id: string}>();
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -339,5 +339,14 @@ export default function GraphicPage() {
       </div>
       <button onClick={() => void remove()} className="mt-8 text-sm text-red-700 underline">Delete this graphic</button>
     </main>
+  );
+}
+
+// SuspenseWrap: Next needs a Suspense around pages that read the address (useParams).
+export default function GraphicPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-3xl px-4 py-8 text-sm text-gray-600">Loading…</main>}>
+      <GraphicPageInner />
+    </Suspense>
   );
 }

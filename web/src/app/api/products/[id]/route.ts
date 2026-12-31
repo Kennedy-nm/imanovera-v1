@@ -36,7 +36,9 @@ export async function GET(_req: Request, {params}: Ctx) {
       rows.map((a) => a.path),
       3600,
     );
-    urls = Object.fromEntries((signed ?? []).filter((s) => s.path && s.signedUrl).map((s) => [s.path as string, s.signedUrl]));
+    for (const s of signed ?? []) {
+      if (s.path && s.signedUrl) urls[s.path] = s.signedUrl;
+    }
   }
   return NextResponse.json({
     product,

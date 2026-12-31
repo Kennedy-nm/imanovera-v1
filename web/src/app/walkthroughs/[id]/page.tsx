@@ -1,6 +1,6 @@
 // 19a walkthrough editor page.tsx
 'use client';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useState, Suspense} from 'react';
 import {useParams, useRouter} from 'next/navigation';
 import {FORMATS} from '@/lib/format';
 import type {FocusT, StepT, WalkthroughRow} from '@/lib/walkthroughs';
@@ -20,7 +20,7 @@ async function api<T>(url: string, method: string, body?: unknown): Promise<T> {
 
 const DEFAULT_FOCUS: FocusT = {x: 0.3, y: 0.3, w: 0.4, h: 0.2, label: ''};
 
-export default function WalkthroughPage() {
+function WalkthroughPageInner() {
   const {id} = useParams<{id: string}>();
   const router = useRouter();
   const [row, setRow] = useState<WalkthroughRow | null>(null);
@@ -212,5 +212,14 @@ export default function WalkthroughPage() {
       <p className="mt-2 text-xs text-gray-500">The studio adds the narration voice and music, and exports the MP4.</p>
       <button onClick={() => void remove()} className="mt-8 text-sm text-red-700 underline">Delete this walkthrough</button>
     </main>
+  );
+}
+
+// SuspenseWrap: Next needs a Suspense around pages that read the address (useParams).
+export default function WalkthroughPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-3xl px-4 py-8 text-sm text-gray-600">Loading…</main>}>
+      <WalkthroughPageInner />
+    </Suspense>
   );
 }

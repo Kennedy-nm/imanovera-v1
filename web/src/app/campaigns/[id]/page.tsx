@@ -1,6 +1,6 @@
 // 22a campaign detail page.tsx
 'use client';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useState, Suspense} from 'react';
 import {useParams, useRouter} from 'next/navigation';
 import {KINDS, type CampaignRow, type ItemRow, type KindId} from '@/lib/campaigns';
 
@@ -26,7 +26,7 @@ function toolLink(kind: KindId, productId: string): {href: string; label: string
   return null;
 }
 
-export default function CampaignPage() {
+function CampaignPageInner() {
   const {id} = useParams<{id: string}>();
   const router = useRouter();
   const [camp, setCamp] = useState<CampaignRow | null>(null);
@@ -157,5 +157,14 @@ export default function CampaignPage() {
         Delete this campaign
       </button>
     </main>
+  );
+}
+
+// SuspenseWrap: Next needs a Suspense around pages that read the address (useParams).
+export default function CampaignPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-3xl px-4 py-8 text-sm text-gray-600">Loading…</main>}>
+      <CampaignPageInner />
+    </Suspense>
   );
 }
